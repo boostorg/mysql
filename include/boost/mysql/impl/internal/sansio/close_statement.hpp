@@ -30,7 +30,7 @@ inline system::result<run_pipeline_algo_params> setup_close_statement_pipeline(
     // that don't set tcp_nodelay.
     st.write_buffer.clear();
     auto res1 = serialize_top_level(
-        close_stmt_command{params.stmt_id},
+        close_stmt_command{params.stmt_id},  // LCOV_EXCL_LINE
         st.write_buffer,
         0,
         st.max_buffer_size()
