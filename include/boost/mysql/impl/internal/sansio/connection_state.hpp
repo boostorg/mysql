@@ -106,27 +106,25 @@ class connection_state
         return any_resumable_ref(this, &fail_setup);
     }
 
-    // Invokes make_params() only if no operation is in progress.
-    // setup_*_pipeline() mutate st_data_ (they serialize into the shared buffer),
-    // so they must not run while another operation is using it.
-    template <class MakeParams>
-    any_resumable_ref setup_impl(diagnostics& diag, MakeParams make_params)
+    template <class AlgoParams>
+    system::result<AlgoParams> make_params(const AlgoParams& p)
     {
-        // Clear diagnostics
-        diag.clear();
+        return p;
+    }
 
-        // If there is an operation in progress, don't change anything, just fail
-        if (st_data_.op_in_progress)
-            return any_resumable_ref(nullptr, &fail_op_in_progress);
+    system::result<run_pipeline_algo_params> make_params(close_statement_algo_params p)
+    {
+        return setup_close_statement_pipeline(st_data_, p);
+    }
 
-        auto params = make_params();
-        if (BOOST_UNLIKELY(params.has_error()))
-            return fail(params.error());
+    system::result<run_pipeline_algo_params> make_params(reset_connection_algo_params)
+    {
+        return setup_reset_connection_pipeline(st_data_);
+    }
 
-        // Emplace the algorithm
-        using params_type = typename decltype(make_params())::value_type;
-        using algo_type = top_level_algo<get_algo_t<params_type>>;
-        return any_resumable_ref(algo_.emplace<algo_type>(st_data_, diag,  params.value()));
+    system::result<run_pipeline_algo_params> make_params(ping_algo_params)
+    {
+        return setup_ping_pipeline(st_data_);
     }
 
 public:
@@ -147,24 +145,23 @@ public:
     connection_state_data& data() { return st_data_; }
 
     template <class AlgoParams>
-    any_resumable_ref setup(diagnostics& diag, AlgoParams params)
+    any_resumable_ref setup(diagnostics& diag, AlgoParams input_params)
     {
-        return setup_impl(diag, [&]() { return system::result<AlgoParams>(params); });
-    }
+        // Clear diagnostics
+        diag.clear();
 
-    any_resumable_ref setup(diagnostics& diag, close_statement_algo_params params)
-    {
-        return setup_impl(diag, [&]() { return setup_close_statement_pipeline(st_data_, params); });
-    }
+        // If there is an operation in progress, don't change anything, just fail
+        if (st_data_.op_in_progress)
+            return any_resumable_ref(nullptr, &fail_op_in_progress);
 
-    any_resumable_ref setup(diagnostics& diag, reset_connection_algo_params)
-    {
-        return setup_impl(diag, [&]() { return setup_reset_connection_pipeline(st_data_); });
-    }
+        auto params = this->make_params(input_params);
+        if (BOOST_UNLIKELY(params.has_error()))
+            return fail(params.error());
 
-    any_resumable_ref setup(diagnostics& diag, ping_algo_params)
-    {
-        return setup_impl(diag, [&]() { return setup_ping_pipeline(st_data_); });
+        // Emplace the algorithm
+        using params_type = typename decltype(params)::value_type;
+        using algo_type = top_level_algo<get_algo_t<params_type>>;
+        return any_resumable_ref(algo_.emplace<algo_type>(st_data_, diag, params.value()));
     }
 
     template <typename AlgoParams>
