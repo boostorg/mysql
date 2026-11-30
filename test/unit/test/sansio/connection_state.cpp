@@ -58,27 +58,50 @@ void check_no_modification(AlgoParams params)
     BOOST_TEST(after_stages == before_stages, per_element());
 }
 
+template <class AlgoParams>
+void check_builds_pipeline(
+    AlgoParams params,
+    std::vector<detail::pipeline_request_stage> expected
+)
+{
+    detail::connection_state st(16, 1024, false);
+    diagnostics diag;
+    prepare_busy_state(st);
+    st.data().op_in_progress = false;
+
+    st.setup(diag, params);
+    const auto after_stages = st.data().shared_pipeline_stages;
+
+    BOOST_TEST(after_stages == expected, per_element());
+}
+
+template <class AlgoParams>
+void check_serialization_error(AlgoParams params)
+{
+    detail::connection_state st(0, 4, false);
+    diagnostics diag;
+
+    st.data().status = detail::connection_status::ready;
+    auto res = st.setup(diag, params);
+    auto act = res.resume(error_code(), 0);
+
+    BOOST_TEST(act.is_done());
+    BOOST_TEST(act.error() == client_errc::max_buffer_size_exceeded);
+}
+
 }  // namespace
 
-BOOST_AUTO_TEST_CASE(op_in_progress_ping)
+BOOST_AUTO_TEST_CASE(op_in_progress)
 {
-    BOOST_TEST_CONTEXT("op_in_progress_ping")
+    BOOST_TEST_CONTEXT("ping")
     {
         check_no_modification(detail::ping_algo_params{});
     }
-}
-
-BOOST_AUTO_TEST_CASE(op_in_progress_reset_connection)
-{
-    BOOST_TEST_CONTEXT("op_in_progress_reset_connection")
+    BOOST_TEST_CONTEXT("reset_connection")
     {
         check_no_modification(detail::reset_connection_algo_params{});
     }
-}
-
-BOOST_AUTO_TEST_CASE(op_in_progress_close_statement)
-{
-    BOOST_TEST_CONTEXT("op_in_progress_close_statement")
+    BOOST_TEST_CONTEXT("close_statement")
     {
         check_no_modification(detail::close_statement_algo_params{3u});
     }
@@ -88,31 +111,41 @@ BOOST_AUTO_TEST_CASE(op_in_progress_close_statement)
 // progress, setup() does build the pipeline and overwrite the stages.
 BOOST_AUTO_TEST_CASE(not_in_progress_builds_pipeline)
 {
-    detail::connection_state st(16, 1024, false);
-    diagnostics diag;
-    prepare_busy_state(st);
-    st.data().op_in_progress = false;
-
-    st.setup(diag, detail::ping_algo_params{});
-    const auto after_stages = st.data().shared_pipeline_stages;
-
-    std::vector<detail::pipeline_request_stage> expected{{
-        detail::pipeline_request_stage{detail::pipeline_stage_kind::ping, 1, {}},
-        detail::pipeline_request_stage{}}};
-    BOOST_TEST(after_stages == expected, per_element());
+    BOOST_TEST_CONTEXT("ping")
+    {
+        check_builds_pipeline(
+            detail::ping_algo_params{},
+            {{detail::pipeline_stage_kind::ping, 1, {}}, {}});
+    }
+    BOOST_TEST_CONTEXT("close_statement")
+    {
+        check_builds_pipeline(
+            detail::close_statement_algo_params{3u},
+            {{detail::pipeline_stage_kind::close_statement, 1u, {}},
+            {detail::pipeline_stage_kind::ping, 1u, {}}});
+    }
+    BOOST_TEST_CONTEXT("reset_connection")
+    {
+        check_builds_pipeline(
+            detail::reset_connection_algo_params{},
+            {{detail::pipeline_stage_kind::reset_connection, 1, {}}, {}});
+    }
 }
 
 BOOST_AUTO_TEST_CASE(serialization_error_fails_on_resume)
 {
-    detail::connection_state st(0, 4, false);
-    diagnostics diag;
-
-    st.data().status = detail::connection_status::ready;
-    auto res = st.setup(diag, detail::ping_algo_params{});
-    auto act = res.resume(error_code(), 0);
-
-    BOOST_TEST(act.is_done());
-    BOOST_TEST(act.error() == client_errc::max_buffer_size_exceeded);
+    BOOST_TEST_CONTEXT("ping")
+    {
+        check_serialization_error(detail::ping_algo_params{});
+    }
+    BOOST_TEST_CONTEXT("close_statement")
+    {
+        check_serialization_error(detail::close_statement_algo_params{3u});
+    }
+    BOOST_TEST_CONTEXT("reset_connection")
+    {
+        check_serialization_error(detail::reset_connection_algo_params{});
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
