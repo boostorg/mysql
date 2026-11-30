@@ -76,9 +76,9 @@ void check_builds_pipeline(
 }
 
 template <class AlgoParams>
-void check_serialization_error(AlgoParams params)
+void check_serialization_error(AlgoParams params, std::size_t max_buffer_size = 4)
 {
-    detail::connection_state st(0, 4, false);
+    detail::connection_state st(0, max_buffer_size, false);
     diagnostics diag;
 
     st.data().status = detail::connection_status::ready;
@@ -97,13 +97,13 @@ BOOST_AUTO_TEST_CASE(op_in_progress)
     {
         check_no_modification(detail::ping_algo_params{});
     }
-    BOOST_TEST_CONTEXT("reset_connection")
-    {
-        check_no_modification(detail::reset_connection_algo_params{});
-    }
     BOOST_TEST_CONTEXT("close_statement")
     {
         check_no_modification(detail::close_statement_algo_params{3u});
+    }
+    BOOST_TEST_CONTEXT("reset_connection")
+    {
+        check_no_modification(detail::reset_connection_algo_params{});
     }
 }
 
@@ -141,6 +141,8 @@ BOOST_AUTO_TEST_CASE(serialization_error_fails_on_resume)
     BOOST_TEST_CONTEXT("close_statement")
     {
         check_serialization_error(detail::close_statement_algo_params{3u});
+        // Failure happens on the second serialize_top_level() call (ping_command)
+        check_serialization_error(detail::close_statement_algo_params{3u}, 9);
     }
     BOOST_TEST_CONTEXT("reset_connection")
     {
