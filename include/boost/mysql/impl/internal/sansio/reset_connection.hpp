@@ -65,12 +65,9 @@ inline system::result<run_pipeline_algo_params> setup_reset_connection_pipeline(
 {
     st.write_buffer.clear();
     auto res = serialize_top_level(reset_connection_command{}, st.write_buffer, 0, st.max_buffer_size());
-    if (BOOST_UNLIKELY(res.err.failed())) return res.err;
-    st.shared_pipeline_stages[0] = {
-        pipeline_stage_kind::reset_connection,
-        res.seqnum,
-        {}
-    };
+    if (BOOST_UNLIKELY(res.err.failed()))
+        return res.err;
+    st.shared_pipeline_stages[0] = {pipeline_stage_kind::reset_connection, res.seqnum, {}};
     return run_pipeline_algo_params{
         st.write_buffer,
         {st.shared_pipeline_stages.data(), 1},

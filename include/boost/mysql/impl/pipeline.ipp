@@ -25,6 +25,10 @@
 
 #include <stdexcept>
 
+namespace boost {
+namespace mysql {
+namespace detail {
+
 // Serializes a pipeline stage into the request's own buffer. This buffer is
 // unbounded (it's owned by pipeline_request, not by a connection), so there is
 // no size limit to enforce and serialization cannot fail.
@@ -37,12 +41,16 @@ inline std::uint8_t serialize_pipeline_stage(const Serializable& cmd, std::vecto
     return res.seqnum;
 }
 
+}  // namespace detail
+}  // namespace mysql
+}  // namespace boost
+
 boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_execute(string_view query)
 {
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
     impl_.stages_.push_back({
         detail::pipeline_stage_kind::execute,
-        serialize_pipeline_stage(detail::query_command{query}, impl_.buffer_),
+        detail::serialize_pipeline_stage(detail::query_command{query}, impl_.buffer_),
         detail::resultset_encoding::text,
     });
     return *this;
@@ -62,7 +70,7 @@ boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_execute_rang
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
     impl_.stages_.push_back({
         detail::pipeline_stage_kind::execute,
-        serialize_pipeline_stage(detail::execute_stmt_command{stmt.id(), params}, impl_.buffer_),
+        detail::serialize_pipeline_stage(detail::execute_stmt_command{stmt.id(), params}, impl_.buffer_),
         detail::resultset_encoding::binary,
     });
     return *this;
@@ -73,7 +81,7 @@ boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_prepare_stat
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
     impl_.stages_.push_back({
         detail::pipeline_stage_kind::prepare_statement,
-        serialize_pipeline_stage(detail::prepare_stmt_command{stmt_sql}, impl_.buffer_),
+        detail::serialize_pipeline_stage(detail::prepare_stmt_command{stmt_sql}, impl_.buffer_),
         {},
     });
     return *this;
@@ -84,7 +92,7 @@ boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_close_statem
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
     impl_.stages_.push_back({
         detail::pipeline_stage_kind::close_statement,
-        serialize_pipeline_stage(detail::close_stmt_command{stmt.id()}, impl_.buffer_),
+        detail::serialize_pipeline_stage(detail::close_stmt_command{stmt.id()}, impl_.buffer_),
         {},
     });
     return *this;
@@ -95,7 +103,7 @@ boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_reset_connec
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
     impl_.stages_.push_back({
         detail::pipeline_stage_kind::reset_connection,
-        serialize_pipeline_stage(detail::reset_connection_command{}, impl_.buffer_),
+        detail::serialize_pipeline_stage(detail::reset_connection_command{}, impl_.buffer_),
         {},
     });
     return *this;
@@ -111,7 +119,7 @@ boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_set_characte
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
     impl_.stages_.push_back({
         detail::pipeline_stage_kind::set_character_set,
-        serialize_pipeline_stage(detail::query_command{*q}, impl_.buffer_),
+        detail::serialize_pipeline_stage(detail::query_command{*q}, impl_.buffer_),
         charset,
     });
     return *this;
