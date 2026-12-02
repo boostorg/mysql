@@ -1,5 +1,5 @@
 //
-// Copyright (c) 2019-2025 Ruben Perez Hidalgo (rubenperez038 at gmail dot com)
+// Copyright (c) 2019-2026 Ruben Perez Hidalgo (rubenperez038 at gmail dot com)
 //
 // Distributed under the Boost Software License, Version 1.0. (See accompanying
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
@@ -165,7 +165,7 @@ public:
           expected_capabilities(changes.current_capabilities.value_or(st.current_capabilities)),
           expected_connection_id(changes.connection_id.value_or(st.connection_id)),
           expected_meta_mode(st.meta_mode),  // no algorithm should modify this
-          expected_tls_supported(changes.tls_active.value_or(st.tls_supported)),
+          expected_tls_supported(changes.tls_supported.value_or(st.tls_supported)),
           expected_tls_active(changes.tls_active.value_or(st.tls_active)),
           expected_backslash_escapes(changes.backslash_escapes.value_or(st.backslash_escapes)),
           expected_charset(changes.current_charset.value_or(st.current_charset)),
@@ -430,7 +430,7 @@ std::vector<std::uint8_t> boost::mysql::test::serialize_text_row_impl(span<const
 // mock_timer.hpp
 //
 // The current time
-static thread_local steady_clock::time_point g_mock_now{};
+static thread_local boost::mysql::test::mock_clock::time_point g_mock_now{};
 
 boost::mysql::test::mock_clock::time_point boost::mysql::test::mock_clock::now() { return g_mock_now; }
 
@@ -704,7 +704,7 @@ static const char* to_string(detail::next_action_type v)
     case detail::next_action_type::read: return "next_action_type::read";
     case detail::next_action_type::write: return "next_action_type::write";
     case detail::next_action_type::ssl_handshake: return "next_action_type::ssl_handshake";
-    case detail::next_action_type::ssl_shutdown: return "next_action_type::ssh_shutdown";
+    case detail::next_action_type::ssl_shutdown: return "next_action_type::ssl_shutdown";
     default: return "<unknown next_action_type>";
     }
 }
@@ -773,6 +773,8 @@ static const char* to_string(detail::node_status v)
     case detail::node_status::ping_in_progress: return "node_status::ping_in_progress";
     case detail::node_status::idle: return "node_status::idle";
     case detail::node_status::in_use: return "node_status::in_use";
+    case detail::node_status::close_in_progress: return "node_status::close_in_progress";
+    case detail::node_status::closed: return "node_status::closed";
     default: return "<unknown node_status>";
     }
 }
@@ -811,6 +813,7 @@ static const char* to_string(detail::next_connection_action v)
     case detail::next_connection_action::idle_wait: return "next_connection_action::idle_wait";
     case detail::next_connection_action::reset: return "next_connection_action::reset";
     case detail::next_connection_action::ping: return "next_connection_action::ping";
+    case detail::next_connection_action::close: return "next_connection_action::close";
     default: return "<unknown next_connection_action>";
     }
 }

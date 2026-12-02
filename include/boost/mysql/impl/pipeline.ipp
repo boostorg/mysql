@@ -26,13 +26,33 @@
 
 #include <stdexcept>
 
+namespace boost {
+namespace mysql {
+namespace detail {
+
+// Serializes a pipeline stage into the request's own buffer. This buffer is
+// unbounded (it's owned by pipeline_request, not by a connection), so there is
+// no size limit to enforce and serialization cannot fail.
+template <class Serializable>
+inline std::uint8_t serialize_pipeline_stage(const Serializable& cmd, std::vector<std::uint8_t>& to)
+{
+    detail::vector_write_adaptor adaptor{to};
+    auto res = boost::mysql::detail::serialize_top_level(cmd, adaptor);
+    // Never fires
+    BOOST_ASSERT(res.err == boost::mysql::error_code());
+    return res.seqnum;
+}
+
+}  // namespace detail
+}  // namespace mysql
+}  // namespace boost
+
 boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_execute(string_view query)
 {
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
-    detail::vector_write_adaptor adaptor{impl_.buffer_};
     impl_.stages_.push_back({
         detail::pipeline_stage_kind::execute,
-        detail::serialize_top_level_checked(detail::query_command{query}, adaptor),
+        detail::serialize_pipeline_stage(detail::query_command{query}, impl_.buffer_),
         detail::resultset_encoding::text,
     });
     return *this;
@@ -50,10 +70,9 @@ boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_execute_rang
         );
     }
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
-    detail::vector_write_adaptor adaptor{impl_.buffer_};
     impl_.stages_.push_back({
         detail::pipeline_stage_kind::execute,
-        detail::serialize_top_level_checked(detail::execute_stmt_command{stmt.id(), params}, adaptor),
+        detail::serialize_pipeline_stage(detail::execute_stmt_command{stmt.id(), params}, impl_.buffer_),
         detail::resultset_encoding::binary,
     });
     return *this;
@@ -62,10 +81,9 @@ boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_execute_rang
 boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_prepare_statement(string_view stmt_sql)
 {
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
-    detail::vector_write_adaptor adaptor{impl_.buffer_};
     impl_.stages_.push_back({
         detail::pipeline_stage_kind::prepare_statement,
-        detail::serialize_top_level_checked(detail::prepare_stmt_command{stmt_sql}, adaptor),
+        detail::serialize_pipeline_stage(detail::prepare_stmt_command{stmt_sql}, impl_.buffer_),
         {},
     });
     return *this;
@@ -74,10 +92,9 @@ boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_prepare_stat
 boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_close_statement(statement stmt)
 {
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
-    detail::vector_write_adaptor adaptor{impl_.buffer_};
     impl_.stages_.push_back({
         detail::pipeline_stage_kind::close_statement,
-        detail::serialize_top_level_checked(detail::close_stmt_command{stmt.id()}, adaptor),
+        detail::serialize_pipeline_stage(detail::close_stmt_command{stmt.id()}, impl_.buffer_),
         {},
     });
     return *this;
@@ -86,10 +103,9 @@ boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_close_statem
 boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_reset_connection()
 {
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
-    detail::vector_write_adaptor adaptor{impl_.buffer_};
     impl_.stages_.push_back({
         detail::pipeline_stage_kind::reset_connection,
-        detail::serialize_top_level_checked(detail::reset_connection_command{}, adaptor),
+        detail::serialize_pipeline_stage(detail::reset_connection_command{}, impl_.buffer_),
         {},
     });
     return *this;
@@ -103,10 +119,9 @@ boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_set_characte
         BOOST_THROW_EXCEPTION(std::invalid_argument("Invalid character set name"));
     }
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
-    detail::vector_write_adaptor adaptor{impl_.buffer_};
     impl_.stages_.push_back({
         detail::pipeline_stage_kind::set_character_set,
-        detail::serialize_top_level_checked(detail::query_command{*q}, adaptor),
+        detail::serialize_pipeline_stage(detail::query_command{*q}, impl_.buffer_),
         charset,
     });
     return *this;
