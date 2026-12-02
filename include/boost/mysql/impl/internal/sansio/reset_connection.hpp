@@ -68,7 +68,7 @@ inline system::result<run_pipeline_algo_params> setup_reset_connection_pipeline(
     if (BOOST_UNLIKELY(res.err.failed()))
         return res.err;
     st.shared_pipeline_stages[0] = {pipeline_stage_kind::reset_connection, res.seqnum, {}};
-    return {
+    return run_pipeline_algo_params{
         writer,
         {st.shared_pipeline_stages.data(), 1},
         nullptr

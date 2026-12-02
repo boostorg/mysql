@@ -29,7 +29,7 @@ inline system::result<run_pipeline_algo_params> setup_close_statement_pipeline(
     // Pipeline a ping with the close statement, to avoid delays on old connections
     // that don't set tcp_nodelay.
     write_adaptor writer(st.create_write_adaptor());
-    auto res1 = = serialize_top_level(close_stmt_command{params.stmt_id}, writer);
+    auto res1 = serialize_top_level(close_stmt_command{params.stmt_id}, writer);
     if (BOOST_UNLIKELY(res1.err.failed()))
         return res1.err;
     auto res2 = serialize_top_level(ping_command{}, writer);
