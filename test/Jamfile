@@ -67,6 +67,8 @@ local requirements =
         <toolset>msvc:<define>_SILENCE_CXX17_ADAPTOR_TYPEDEFS_DEPRECATION_WARNING
         <toolset>msvc:<define>_SILENCE_CXX17_ITERATOR_BASE_CLASS_DEPRECATION_WARNING
         <toolset>msvc:<define>_CRT_SECURE_NO_WARNINGS # Required by Asio
+        # gcc-13+ emits spurious warnings for boost::span (from Boost.Core).
+        <toolset>gcc:<cxxflags>-Wno-dangling-reference
         # gcc-13+ complains about TSAN not supporting std::atomic_thread_fence,
         # used by Asio old net-ts type-erased executors.
         <toolset>gcc,<thread-sanitizer>norecover:<cxxflags>-Wno-tsan
