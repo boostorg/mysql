@@ -65,6 +65,8 @@ local requirements =
         # TODO: change to gcc-13 when this PR is merged
         # https://github.com/boostorg/core/pull/219
         <toolset>gcc:<cxxflags>-Wno-dangling-reference
+        # gcc-15 emits spurious warnings about uninitialized variables in coroutines
+        <toolset>gcc-15:<cxxflags>-Wno-maybe-uninitialized
         <target-os>linux:<define>_XOPEN_SOURCE=600
         <target-os>linux:<define>_GNU_SOURCE=1
         <target-os>windows:<define>_WIN32_WINNT=0x0601
