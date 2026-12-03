@@ -58,16 +58,15 @@ local requirements =
         <define>BOOST_ASIO_DISABLE_BOOST_COROUTINE=1
         <define>BOOST_ASIO_HAS_DEFAULT_FUNCTION_TEMPLATE_ARGUMENTS=1
         <define>BOOST_ALLOW_DEPRECATED_HEADERS=1
-        # Disable warning C4702: unreachable code, produced by Boost.Asio buffer.hpp
-        # Disable warning C4459: declaration xxx hides global declaration, produced by Boost.Asio win_iocp_file_service.ipp
-        # Remove /wd4100 when PFR fixes warnings
-        <toolset>msvc:<cxxflags>"/bigobj /wd4702 /wd4100 /wd4459 /permissive-"
+        <toolset>msvc:<cxxflags>"/bigobj /permissive-"
         <toolset>msvc:<define>_SCL_SECURE_NO_WARNINGS=1
         <toolset>msvc:<define>_SILENCE_CXX17_ALLOCATOR_VOID_DEPRECATION_WARNING
         <toolset>msvc:<define>_SILENCE_CXX17_ADAPTOR_TYPEDEFS_DEPRECATION_WARNING
         <toolset>msvc:<define>_SILENCE_CXX17_ITERATOR_BASE_CLASS_DEPRECATION_WARNING
         <toolset>msvc:<define>_CRT_SECURE_NO_WARNINGS # Required by Asio
         # gcc-13+ emits spurious warnings for boost::span (from Boost.Core).
+        # TODO: change to gcc-13 when this PR is merged
+        # https://github.com/boostorg/core/pull/219
         <toolset>gcc:<cxxflags>-Wno-dangling-reference
         # gcc-13+ complains about TSAN not supporting std::atomic_thread_fence,
         # used by Asio old net-ts type-erased executors.
