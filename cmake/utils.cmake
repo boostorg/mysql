@@ -44,7 +44,9 @@ function(boost_mysql_common_target_settings TARGET_NAME)
         )
         target_compile_options(${TARGET_NAME} PUBLIC /bigobj) # Prevent failures on Windows
     else()
-        # gcc-13 doesn't understand view types
+        # gcc-13+ emits spurious warnings for boost::span (from Boost.Core).
+        # TODO: change to VERSION_EQUAL 13.0 (or VERSION_GREATER_EQUAL 13.0 AND VERSION_LESS 14.1)
+        # when this PR is merged: https://github.com/boostorg/core/pull/219
         if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13.0)
             target_compile_options(${TARGET_NAME} PUBLIC -Wno-dangling-reference)
         endif()

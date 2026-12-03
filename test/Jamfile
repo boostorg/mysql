@@ -65,13 +65,6 @@ local requirements =
         # TODO: change to gcc-13 when this PR is merged
         # https://github.com/boostorg/core/pull/219
         <toolset>gcc:<cxxflags>-Wno-dangling-reference
-        # gcc-13+ complains about TSAN not supporting std::atomic_thread_fence,
-        # used by Asio old net-ts type-erased executors.
-        <toolset>gcc,<thread-sanitizer>norecover:<cxxflags>-Wno-tsan
-        # gcc-11 emits spurious warnings for valid vector::insert ops
-        <toolset>gcc-11:<cxxflags>-Wno-stringop-overflow
-        # gcc-15 emits spurious warnings about uninitialized variables in coroutines
-        <toolset>gcc-15:<cxxflags>-Wno-maybe-uninitialized
         <target-os>linux:<define>_XOPEN_SOURCE=600
         <target-os>linux:<define>_GNU_SOURCE=1
         <target-os>windows:<define>_WIN32_WINNT=0x0601
