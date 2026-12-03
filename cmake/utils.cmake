@@ -41,13 +41,14 @@ function(boost_mysql_common_target_settings TARGET_NAME)
         target_compile_definitions(
             ${TARGET_NAME}
             PUBLIC
-            _SILENCE_CXX17_ADAPTOR_TYPEDEFS_DEPRECATION_WARNING # Warnings in C++17 for Asio
         )
         target_compile_options(${TARGET_NAME} PUBLIC /bigobj) # Prevent failures on Windows
     else()
-        # gcc-13 doesn't understand view types
+        # gcc-13+ emits spurious warnings for boost::span (from Boost.Core).
+        # TODO: change to VERSION_EQUAL 13.0 (or VERSION_GREATER_EQUAL 13.0 AND VERSION_LESS 14.1)
+        # when this PR is merged: https://github.com/boostorg/core/pull/219
         if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13.0)
-            target_compile_options(${TARGET_NAME} PUBLIC -Wno-dangling-reference -Wno-array-bounds)
+            target_compile_options(${TARGET_NAME} PUBLIC -Wno-dangling-reference)
         endif()
         target_compile_options(${TARGET_NAME} PUBLIC -Wall -Wextra)
     endif()
