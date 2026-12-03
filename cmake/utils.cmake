@@ -41,7 +41,6 @@ function(boost_mysql_common_target_settings TARGET_NAME)
         target_compile_definitions(
             ${TARGET_NAME}
             PUBLIC
-            _SILENCE_CXX17_ADAPTOR_TYPEDEFS_DEPRECATION_WARNING # Warnings in C++17 for Asio
         )
         target_compile_options(${TARGET_NAME} PUBLIC /bigobj) # Prevent failures on Windows
     else()

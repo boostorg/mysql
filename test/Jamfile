@@ -58,12 +58,9 @@ local requirements =
         <define>BOOST_ASIO_DISABLE_BOOST_COROUTINE=1
         <define>BOOST_ASIO_HAS_DEFAULT_FUNCTION_TEMPLATE_ARGUMENTS=1
         <define>BOOST_ALLOW_DEPRECATED_HEADERS=1
-        <toolset>msvc:<cxxflags>"/bigobj /permissive-"
-        <toolset>msvc:<define>_SCL_SECURE_NO_WARNINGS=1
-        <toolset>msvc:<define>_SILENCE_CXX17_ALLOCATOR_VOID_DEPRECATION_WARNING
-        <toolset>msvc:<define>_SILENCE_CXX17_ADAPTOR_TYPEDEFS_DEPRECATION_WARNING
-        <toolset>msvc:<define>_SILENCE_CXX17_ITERATOR_BASE_CLASS_DEPRECATION_WARNING
-        <toolset>msvc:<define>_CRT_SECURE_NO_WARNINGS # Required by Asio
+        # Disable warning C4702: unreachable code, produced by Boost.Optional
+        # https://github.com/boostorg/optional/pull/150
+        <toolset>msvc:<cxxflags>"/bigobj /wd4702 /permissive-"
         # gcc-13+ emits spurious warnings for boost::span (from Boost.Core).
         # TODO: change to gcc-13 when this PR is merged
         # https://github.com/boostorg/core/pull/219
