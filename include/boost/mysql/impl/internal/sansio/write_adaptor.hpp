@@ -25,6 +25,11 @@ namespace detail {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wstringop-overflow"
 #endif
+// Suppress false positives on GCC 11+
+#if defined(BOOST_GCC) && BOOST_GCC >= 110000
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
+#endif
 // Adaptor that exposes the free area of an rw_buffer as a contiguous,
 // append-only sequence, satisfying the WriteAdaptor concept required by
 // serialization_context.
@@ -64,6 +69,9 @@ public:
         return error_code();
     }
 };
+#if defined(BOOST_GCC) && BOOST_GCC >= 110000
+#pragma GCC diagnostic pop
+#endif
 #if defined(BOOST_GCC) && BOOST_GCC >= 100000
 #pragma GCC diagnostic pop
 #endif
