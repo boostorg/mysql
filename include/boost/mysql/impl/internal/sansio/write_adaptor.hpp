@@ -20,16 +20,6 @@ namespace boost {
 namespace mysql {
 namespace detail {
 
-// Suppress false positive on GCC 10+
-#if defined(BOOST_GCC) && BOOST_GCC >= 100000
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wstringop-overflow"
-#endif
-// Suppress false positives on GCC 11+
-#if defined(BOOST_GCC) && BOOST_GCC >= 110000
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Warray-bounds"
-#endif
 // Adaptor that exposes the free area of an rw_buffer as a contiguous,
 // append-only sequence, satisfying the WriteAdaptor concept required by
 // serialization_context.
@@ -63,18 +53,17 @@ public:
         auto ec = buffer_.grow_to_fit(new_offset);
         if (ec)
             return ec;
+        // Suppress false positives ("-Wstringop-overflow" and "-Warray-bounds")
+        // on GCC 10+ with __builtin_unreachable:
+        #if defined(BOOST_GCC) && BOOST_GCC >= 100000
+            if (buffer_.free_size() < new_offset) __builtin_unreachable();
+        #endif
         std::memcpy(data() + offset_, s.data(), count);
         offset_ = new_offset;
 
         return error_code();
     }
 };
-#if defined(BOOST_GCC) && BOOST_GCC >= 110000
-#pragma GCC diagnostic pop
-#endif
-#if defined(BOOST_GCC) && BOOST_GCC >= 100000
-#pragma GCC diagnostic pop
-#endif
 
 }  // namespace detail
 }  // namespace mysql
