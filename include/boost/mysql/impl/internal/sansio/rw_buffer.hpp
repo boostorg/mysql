@@ -154,7 +154,17 @@ public:
                 if (new_size > max_size_)
                     return client_errc::max_buffer_size_exceeded;
             }
+            // Suppress false positive -Warray-bounds from inlined std::vector::resize
+            // on GCC 14+ (GCC PR 125863, PR 114945). This is a known compiler bug
+            // triggered by inlining resize into contexts where the allocation size is visible.
+            #if defined(BOOST_GCC) && BOOST_GCC >= 140000
+            #pragma GCC diagnostic push
+            #pragma GCC diagnostic ignored "-Warray-bounds"
+            #endif
             buffer_.resize(new_size);
+            #if defined(BOOST_GCC) && BOOST_GCC >= 140000
+            #pragma GCC diagnostic pop
+            #endif
         }
         return error_code();
     }
