@@ -63,13 +63,13 @@ public:
 
 inline system::result<run_pipeline_algo_params> setup_reset_connection_pipeline(connection_state_data& st)
 {
-    st.write_buffer.clear();
-    auto res = serialize_top_level(reset_connection_command{}, st.write_buffer, 0, st.max_buffer_size());
+    write_adaptor writer(st.create_write_adaptor());
+    auto res = serialize_top_level(reset_connection_command{}, writer);
     if (BOOST_UNLIKELY(res.err.failed()))
         return res.err;
     st.shared_pipeline_stages[0] = {pipeline_stage_kind::reset_connection, res.seqnum, {}};
     return run_pipeline_algo_params{
-        st.write_buffer,
+        writer,
         {st.shared_pipeline_stages.data(), 1},
         nullptr
     };

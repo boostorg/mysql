@@ -19,6 +19,7 @@
 
 #include <boost/mysql/impl/internal/protocol/serialization.hpp>
 #include <boost/mysql/impl/internal/sansio/set_character_set.hpp>
+#include <boost/mysql/impl/internal/sansio/vector_write_adaptor.hpp>
 
 #include <boost/core/span.hpp>
 #include <boost/throw_exception.hpp>
@@ -35,7 +36,8 @@ namespace detail {
 template <class Serializable>
 inline std::uint8_t serialize_pipeline_stage(const Serializable& cmd, std::vector<std::uint8_t>& to)
 {
-    auto res = boost::mysql::detail::serialize_top_level(cmd, to);
+    detail::vector_write_adaptor adaptor{to};
+    auto res = boost::mysql::detail::serialize_top_level(cmd, adaptor);
     // Never fires
     BOOST_ASSERT(res.err == boost::mysql::error_code());
     return res.seqnum;
