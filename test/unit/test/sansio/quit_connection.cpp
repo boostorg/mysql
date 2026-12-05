@@ -5,14 +5,21 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
+#include <boost/mysql/diagnostics.hpp>
+#include <boost/mysql/error_code.hpp>
+
+#include <boost/mysql/detail/next_action.hpp>
+
 #include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/quit_connection.hpp>
+#include <boost/mysql/impl/internal/sansio/top_level_algo.hpp>
 
 #include <boost/asio/error.hpp>
 #include <boost/test/unit_test.hpp>
 
 #include <vector>
 
+#include "test_common/assert_buffer_equals.hpp"
 #include "test_unit/algo_test.hpp"
 #include "test_unit/create_frame.hpp"
 #include "test_unit/printing.hpp"
@@ -68,6 +75,36 @@ BOOST_AUTO_TEST_CASE(ssl_success)
         .will_set_status(connection_status::not_connected)
         .will_set_tls_active(false)
         .check(fix);
+}
+
+// The quit request must be encrypted when TLS is active. top_level_algo reads tls_active
+// when the write is issued, so the algorithm must not clear it before writing
+BOOST_AUTO_TEST_CASE(ssl_request_encrypted)
+{
+    // Setup
+    detail::connection_state_data st(0);
+    st.tls_active = true;
+    diagnostics diag;
+    detail::top_level_algo<detail::quit_connection_algo> algo(
+        st,
+        diag,
+        detail::quit_connection_algo_params{}
+    );
+
+    // The quit request is written using TLS
+    auto act = algo.resume(error_code(), 0);
+    BOOST_TEST_REQUIRE(act.type() == detail::next_action_type::write);
+    BOOST_MYSQL_ASSERT_BUFFER_EQUALS(act.write_args().buffer, expected_request());
+    BOOST_TEST(act.write_args().use_ssl);
+
+    // TLS shutdown follows
+    act = algo.resume(error_code(), expected_request().size());
+    BOOST_TEST_REQUIRE(act.type() == detail::next_action_type::ssl_shutdown);
+
+    // Done
+    act = algo.resume(error_code(), 0);
+    BOOST_TEST(act.success());
+    BOOST_TEST(!st.tls_active);
 }
 
 BOOST_AUTO_TEST_CASE(ssl_error_quit)

@@ -42,10 +42,11 @@ public:
             // Mark the session as finished
             should_perform_shutdown_ = st.tls_active;
             st.status = connection_status::not_connected;
-            st.tls_active = false;
 
-            // Send quit message
+            // Send quit message. The write is encrypted if tls_active is set when it's issued,
+            // so only clear the flag after it completes
             BOOST_MYSQL_YIELD(resume_point_, 1, st.write(quit_command(), sequence_number_))
+            st.tls_active = false;
             if (ec)
                 return ec;
 
