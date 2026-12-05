@@ -28,16 +28,11 @@ inline system::result<run_pipeline_algo_params> setup_close_statement_pipeline(
 {
     // Pipeline a ping with the close statement, to avoid delays on old connections
     // that don't set tcp_nodelay.
-    st.write_buffer.clear();
-    auto res1 = serialize_top_level(
-        close_stmt_command{params.stmt_id},  // LCOV_EXCL_LINE
-        st.write_buffer,
-        0,
-        st.max_buffer_size()
-    );
+    write_adaptor writer(st.create_write_adaptor());
+    auto res1 = serialize_top_level(close_stmt_command{params.stmt_id}, writer);
     if (BOOST_UNLIKELY(res1.err.failed()))
         return res1.err;
-    auto res2 = serialize_top_level(ping_command{}, st.write_buffer, 0, st.max_buffer_size());
+    auto res2 = serialize_top_level(ping_command{}, writer);
     if (BOOST_UNLIKELY(res2.err.failed()))
         return res2.err;
     st.shared_pipeline_stages = {
@@ -46,7 +41,7 @@ inline system::result<run_pipeline_algo_params> setup_close_statement_pipeline(
          {pipeline_stage_kind::ping, res2.seqnum, {}},
          }
     };
-    return run_pipeline_algo_params{st.write_buffer, st.shared_pipeline_stages, nullptr};
+    return run_pipeline_algo_params{writer, st.shared_pipeline_stages, nullptr};
 }
 
 }  // namespace detail
