@@ -278,11 +278,8 @@ class handshake_algo
             send_empty_auth_response_ = true;
             return error_code();
         }
-        if (err)
-            return err;
-        else
-            // Save the scramble for later
-            return save_scramble(hello.auth_plugin_data);
+        // Save the scramble for later
+        return save_scramble(hello.auth_plugin_data);
     }
 
     // Response to that initial greeting

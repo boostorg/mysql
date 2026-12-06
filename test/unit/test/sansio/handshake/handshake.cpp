@@ -59,7 +59,7 @@ BOOST_AUTO_TEST_CASE(hello_hash_password_error)
 }
 
 // Unknown default plugin: fall back to caching_sha2_password with an empty auth
-// response. The account uses mysql_native_password -> auth switch -> success (#115).
+// response. The account uses mysql_native_password -> auth switch -> success.
 BOOST_AUTO_TEST_CASE(hello_unknown_plugin_authswitch_mnp)
 {
     handshake_fixture fix;
@@ -95,8 +95,7 @@ BOOST_AUTO_TEST_CASE(hello_unknown_plugin_authswitch_csha2p)
         .check(fix);
 }
 
-// Unknown default plugin with a non-20-byte scramble: the hello data is ignored,
-// so this no longer fails with protocol_value_error.
+// Unknown default plugin with a non-20-byte scramble: the hello data is ignored.
 BOOST_AUTO_TEST_CASE(hello_unknown_plugin_odd_scramble)
 {
     handshake_fixture fix;
