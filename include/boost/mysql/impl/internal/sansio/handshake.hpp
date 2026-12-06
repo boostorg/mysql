@@ -274,7 +274,7 @@ class handshake_algo
             // generated for a plugin we don't know.
             err = plugin_.emplace_by_name(csha2p_plugin_name);
             if (err)
-                return err;
+                return err;  // LCOV_EXCL_LINE
             send_empty_auth_response_ = true;
             return error_code();
         }
