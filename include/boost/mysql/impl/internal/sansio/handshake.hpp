@@ -138,6 +138,11 @@ class handshake_algo
     std::array<std::uint8_t, scramble_size> scramble_;
     std::uint8_t sequence_number_{0};
     bool secure_channel_{false};
+    // Set when the server's default auth plugin is unknown to us. We fall back to a
+    // known plugin and send an empty initial auth response, waiting for an auth switch
+    // request. The hello's scramble is not used in this case (it belongs to a plugin
+    // we don't know and may have any size).
+    bool send_empty_auth_response_{false};
     character_set server_default_charset_{};
     error_code stored_ec_;
 
@@ -259,11 +264,25 @@ class handshake_algo
         // Save which authentication plugin we're using. Do this before saving the scramble,
         // as an unknown plugin might have a scramble size different to what we know
         err = plugin_.emplace_by_name(hello.auth_plugin_name);
+        if (err == client_errc::unknown_auth_plugin)
+        {
+            // The server's default auth plugin is unknown to us, but the account may
+            // employ one we support. Fall back to caching_sha2_password and send an
+            // empty auth response, like libmysqlclient does (authsm_begin_plugin_auth).
+            // The server will reply with an auth switch request naming the account's
+            // plugin and a fresh scramble. Don't use the hello's auth data: it was
+            // generated for a plugin we don't know.
+            err = plugin_.emplace_by_name(csha2p_plugin_name);
+            if (err)
+                return err;
+            send_empty_auth_response_ = true;
+            return error_code();
+        }
         if (err)
             return err;
-
-        // Save the scramble for later
-        return save_scramble(hello.auth_plugin_data);
+        else
+            // Save the scramble for later
+            return save_scramble(hello.auth_plugin_data);
     }
 
     // Response to that initial greeting
@@ -278,7 +297,11 @@ class handshake_algo
 
     next_action serialize_login_request(connection_state_data& st)
     {
-        auto hashed_password = plugin_.hash_password(hparams_.password(), scramble_);
+        // If the server's default plugin was unknown, send an empty auth response and wait
+        // for an auth switch request (the hello's scramble is unusable)
+        static_buffer<max_hash_size> hashed_password;
+        if (!send_empty_auth_response_)
+            hashed_password = plugin_.hash_password(hparams_.password(), scramble_);
         return st.write(
             login_request{
                 st.current_capabilities,
