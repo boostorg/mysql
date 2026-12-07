@@ -49,7 +49,8 @@ class any_authentication_plugin
     enum class type_t
     {
         mnp,
-        csha2p
+        csha2p,
+        unknown
     };
 
     // Which authentication plugin are we using?
@@ -82,6 +83,21 @@ public:
         }
     }
 
+    // Called only from process_hello: an unknown default plugin is tolerated here,
+    // we expect an auth switch to a known plugin
+    error_code emplace_by_name_with_fallback(string_view plugin_name)
+    {
+        auto ec = emplace_by_name(plugin_name);
+        if (ec == client_errc::unknown_auth_plugin)
+        {
+            type_ = type_t::unknown;
+            return error_code();
+        }
+        return ec;
+    }
+
+    bool is_unknown() const noexcept { return type_ == type_t::unknown; }
+
     // Hashes the password with the selected plugin
     static_buffer<max_hash_size> hash_password(
         string_view password,
@@ -92,6 +108,8 @@ public:
         {
         case type_t::mnp: return mnp_hash_password(password, scramble);
         case type_t::csha2p: return csha2p_hash_password(password, scramble);
+        // Unknown plugin: send an empty auth response and wait for an auth switch
+        case type_t::unknown: return {};
         default: BOOST_ASSERT(false); return {};  // LCOV_EXCL_LINE
         }
     }
@@ -113,6 +131,9 @@ public:
             return error_code(client_errc::bad_handshake_packet_type);
         case type_t::csha2p:
             return csha2p_.resume(st, server_data, password, scramble, secure_channel, seqnum);
+        case type_t::unknown:
+            // We expected an auth switch to a known plugin, but received more_data instead
+            return error_code(client_errc::bad_handshake_packet_type);
         default:  // LCOV_EXCL_LINE
             BOOST_ASSERT(false);  // LCOV_EXCL_LINE
             return next_action(client_errc::bad_handshake_packet_type);  // LCOV_EXCL_LINE
@@ -125,6 +146,9 @@ public:
         {
         case type_t::mnp: return mnp_plugin_name;
         case type_t::csha2p: return csha2p_plugin_name;
+        // Report the fallback plugin's name, like libmysqlclient does. It differs from the
+        // server's unknown default plugin, so the server replies with an auth switch.
+        case type_t::unknown: return csha2p_plugin_name;
         default: BOOST_ASSERT(false); return {};  // LCOV_EXCL_LINE
         }
     }
@@ -138,11 +162,6 @@ class handshake_algo
     std::array<std::uint8_t, scramble_size> scramble_;
     std::uint8_t sequence_number_{0};
     bool secure_channel_{false};
-    // Set when the server's default auth plugin is unknown to us. We fall back to a
-    // known plugin and send an empty initial auth response, waiting for an auth switch
-    // request. The hello's scramble is not used in this case (it belongs to a plugin
-    // we don't know and may have any size).
-    bool send_empty_auth_response_{false};
     character_set server_default_charset_{};
     error_code stored_ec_;
 
@@ -263,21 +282,14 @@ class handshake_algo
 
         // Save which authentication plugin we're using. Do this before saving the scramble,
         // as an unknown plugin might have a scramble size different to what we know
-        err = plugin_.emplace_by_name(hello.auth_plugin_name);
-        if (err == client_errc::unknown_auth_plugin)
-        {
-            // The server's default auth plugin is unknown to us, but the account may
-            // employ one we support. Fall back to caching_sha2_password and send an
-            // empty auth response, like libmysqlclient does (authsm_begin_plugin_auth).
-            // The server will reply with an auth switch request naming the account's
-            // plugin and a fresh scramble. Don't use the hello's auth data: it was
-            // generated for a plugin we don't know.
-            err = plugin_.emplace_by_name(csha2p_plugin_name);
-            if (err)
-                return err;  // LCOV_EXCL_LINE
-            send_empty_auth_response_ = true;
+        err = plugin_.emplace_by_name_with_fallback(hello.auth_plugin_name);
+        if (err)
+            return err;  // LCOV_EXCL_LINE
+        // Unknown plugin: don't save the scramble. hash_password() returns an empty
+        // response and resume() errors for unknown, so scramble_ is never read until
+        // an auth switch emplaces a known plugin.
+        if (plugin_.is_unknown())
             return error_code();
-        }
         // Save the scramble for later
         return save_scramble(hello.auth_plugin_data);
     }
@@ -294,11 +306,7 @@ class handshake_algo
 
     next_action serialize_login_request(connection_state_data& st)
     {
-        // If the server's default plugin was unknown, send an empty auth response and wait
-        // for an auth switch request (the hello's scramble is unusable)
-        static_buffer<max_hash_size> hashed_password;
-        if (!send_empty_auth_response_)
-            hashed_password = plugin_.hash_password(hparams_.password(), scramble_);
+        auto hashed_password = plugin_.hash_password(hparams_.password(), scramble_);
         return st.write(
             login_request{
                 st.current_capabilities,

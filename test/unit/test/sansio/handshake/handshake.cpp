@@ -102,7 +102,7 @@ BOOST_AUTO_TEST_CASE(hello_unknown_plugin_odd_scramble)
     algo_test()
         .expect_read(server_hello_builder()
                          .auth_plugin("unknown")
-                         .auth_data(std::vector<std::uint8_t>(30, 0x0a))
+                         .auth_data(std::vector<std::uint8_t>(30, 0xab))
                          .build())
         .expect_write(login_request_builder().auth_plugin("caching_sha2_password").auth_response({}).build())
         .expect_read(create_auth_switch_frame(2, "mysql_native_password", mnp_scramble))
@@ -139,6 +139,18 @@ BOOST_AUTO_TEST_CASE(hello_unknown_plugin_err)
                          .message("Denied")
                          .build_frame())
         .check(fix, common_server_errc::er_access_denied_error, create_server_diag("Denied"));
+}
+
+// After the fallback for an unknown default plugin, we expect an auth switch.
+// If the server sends more_data instead, we must error out.
+BOOST_AUTO_TEST_CASE(hello_unknown_plugin_moredata)
+{
+    handshake_fixture fix;
+    algo_test()
+        .expect_read(server_hello_builder().auth_plugin("unknown").auth_data(mnp_scramble).build())
+        .expect_write(login_request_builder().auth_plugin("caching_sha2_password").auth_response({}).build())
+        .expect_read(create_more_data_frame(2, mnp_scramble))
+        .check(fix, client_errc::bad_handshake_packet_type);
 }
 
 //
