@@ -85,15 +85,13 @@ public:
 
     // Called only from process_hello: an unknown default plugin is tolerated here,
     // we expect an auth switch to a known plugin
-    error_code emplace_by_name_with_fallback(string_view plugin_name)
+    void emplace_by_name_with_fallback(string_view plugin_name)
     {
         auto ec = emplace_by_name(plugin_name);
         if (ec == client_errc::unknown_auth_plugin)
         {
             type_ = type_t::unknown;
-            return error_code();
         }
-        return ec;
     }
 
     bool is_unknown() const noexcept { return type_ == type_t::unknown; }
@@ -282,9 +280,7 @@ class handshake_algo
 
         // Save which authentication plugin we're using. Do this before saving the scramble,
         // as an unknown plugin might have a scramble size different to what we know
-        err = plugin_.emplace_by_name_with_fallback(hello.auth_plugin_name);
-        if (err)
-            return err;  // LCOV_EXCL_LINE
+        plugin_.emplace_by_name_with_fallback(hello.auth_plugin_name);
         // Unknown plugin: don't save the scramble. hash_password() returns an empty
         // response and resume() errors for unknown, so scramble_ is never read until
         // an auth switch emplaces a known plugin.
