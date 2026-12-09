@@ -1,5 +1,5 @@
 //
-// Copyright (c) 2019-2025 Ruben Perez Hidalgo (rubenperez038 at gmail dot com)
+// Copyright (c) 2019-2026 Ruben Perez Hidalgo (rubenperez038 at gmail dot com)
 //
 // Distributed under the Boost Software License, Version 1.0. (See accompanying
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
@@ -58,31 +58,99 @@ BOOST_AUTO_TEST_CASE(hello_hash_password_error)
         .check(fix, client_errc::protocol_value_error);
 }
 
-// The auth plugin supplied in hello is unknown
-BOOST_AUTO_TEST_CASE(hello_unknown_plugin)
+// Unknown default plugin: fall back to caching_sha2_password with an empty auth
+// response. The account uses mysql_native_password -> auth switch -> success.
+BOOST_AUTO_TEST_CASE(hello_unknown_plugin_authswitch_mnp)
 {
-    // Setup
     handshake_fixture fix;
-
-    // Run the test
     algo_test()
-        .expect_read(server_hello_builder().auth_plugin("unknown").auth_data(csha2p_scramble).build())
-        .check(fix, client_errc::unknown_auth_plugin);
+        .expect_read(server_hello_builder().auth_plugin("unknown").auth_data(mnp_scramble).build())
+        .expect_write(login_request_builder().auth_plugin("caching_sha2_password").auth_response({}).build())
+        .expect_read(create_auth_switch_frame(2, "mysql_native_password", mnp_scramble))
+        .expect_write(create_frame(3, mnp_hash))
+        .expect_read(create_ok_frame(4, ok_builder().build()))
+        .will_set_status(connection_status::ready)
+        .will_set_capabilities(min_caps)
+        .will_set_current_charset(utf8mb4_charset)
+        .will_set_connection_id(42)
+        .check(fix);
 }
 
-// If the plugin is unknown, the scramble size might be different
-BOOST_AUTO_TEST_CASE(hello_unknown_plugin_different_scramble_size)
+// Unknown default plugin, account uses caching_sha2_password: switch carries a fresh
+// scramble, then the usual csha2p fast-auth flow.
+BOOST_AUTO_TEST_CASE(hello_unknown_plugin_authswitch_csha2p)
 {
-    // Setup
     handshake_fixture fix;
+    algo_test()
+        .expect_read(server_hello_builder().auth_plugin("unknown").auth_data(mnp_scramble).build())
+        .expect_write(login_request_builder().auth_plugin("caching_sha2_password").auth_response({}).build())
+        .expect_read(create_auth_switch_frame(2, "caching_sha2_password", csha2p_scramble))
+        .expect_write(create_frame(3, csha2p_hash))
+        .expect_read(create_more_data_frame(4, csha2p_fast_auth_ok))
+        .expect_read(create_ok_frame(5, ok_builder().build()))
+        .will_set_status(connection_status::ready)
+        .will_set_capabilities(min_caps)
+        .will_set_current_charset(utf8mb4_charset)
+        .will_set_connection_id(42)
+        .check(fix);
+}
 
-    // Run the test
+// Unknown default plugin with a non-20-byte scramble: the hello data is ignored.
+BOOST_AUTO_TEST_CASE(hello_unknown_plugin_odd_scramble)
+{
+    handshake_fixture fix;
     algo_test()
         .expect_read(server_hello_builder()
                          .auth_plugin("unknown")
                          .auth_data(std::vector<std::uint8_t>(30, 0xab))
                          .build())
+        .expect_write(login_request_builder().auth_plugin("caching_sha2_password").auth_response({}).build())
+        .expect_read(create_auth_switch_frame(2, "mysql_native_password", mnp_scramble))
+        .expect_write(create_frame(3, mnp_hash))
+        .expect_read(create_ok_frame(4, ok_builder().build()))
+        .will_set_status(connection_status::ready)
+        .will_set_capabilities(min_caps)
+        .will_set_current_charset(utf8mb4_charset)
+        .will_set_connection_id(42)
+        .check(fix);
+}
+
+// Unknown default plugin, and the auth switch names another unknown plugin -> error.
+BOOST_AUTO_TEST_CASE(hello_unknown_plugin_authswitch_unknown)
+{
+    handshake_fixture fix;
+    algo_test()
+        .expect_read(server_hello_builder().auth_plugin("unknown").auth_data(mnp_scramble).build())
+        .expect_write(login_request_builder().auth_plugin("caching_sha2_password").auth_response({}).build())
+        .expect_read(create_auth_switch_frame(2, "unknown", mnp_scramble))
         .check(fix, client_errc::unknown_auth_plugin);
+}
+
+// Unknown default plugin, server answers with an error -> surfaced to the user.
+BOOST_AUTO_TEST_CASE(hello_unknown_plugin_err)
+{
+    handshake_fixture fix;
+    algo_test()
+        .expect_read(server_hello_builder().auth_plugin("unknown").auth_data(mnp_scramble).build())
+        .expect_write(login_request_builder().auth_plugin("caching_sha2_password").auth_response({}).build())
+        .expect_read(err_builder()
+                         .seqnum(2)
+                         .code(common_server_errc::er_access_denied_error)
+                         .message("Denied")
+                         .build_frame())
+        .check(fix, common_server_errc::er_access_denied_error, create_server_diag("Denied"));
+}
+
+// After the fallback for an unknown default plugin, we expect an auth switch.
+// If the server sends more_data instead, we must error out.
+BOOST_AUTO_TEST_CASE(hello_unknown_plugin_moredata)
+{
+    handshake_fixture fix;
+    algo_test()
+        .expect_read(server_hello_builder().auth_plugin("unknown").auth_data(mnp_scramble).build())
+        .expect_write(login_request_builder().auth_plugin("caching_sha2_password").auth_response({}).build())
+        .expect_read(create_more_data_frame(2, mnp_scramble))
+        .check(fix, client_errc::bad_handshake_packet_type);
 }
 
 //
