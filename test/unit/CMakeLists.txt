@@ -149,13 +149,11 @@ target_link_libraries(
     PRIVATE
     boost_mysql_testing
 )
-if (${CMAKE_VERSION} VERSION_GREATER_EQUAL 3.16)
-    target_precompile_headers(
-        boost_mysql_unittests
-        PRIVATE
-        pch.hpp
-    )
-endif()
+target_precompile_headers(
+    boost_mysql_unittests
+    PRIVATE
+    pch.hpp
+)
 boost_mysql_test_target_settings(boost_mysql_unittests)
 
 add_test(

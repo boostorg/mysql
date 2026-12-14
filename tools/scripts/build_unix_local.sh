@@ -43,7 +43,6 @@ case $BK in
             --cmake-build-type=Debug
             --build-shared-libs=1
             --cxxstd=11
-            --install-test=0
             "
         ;;
     
