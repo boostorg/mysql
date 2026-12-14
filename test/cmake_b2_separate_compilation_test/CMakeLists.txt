@@ -7,7 +7,7 @@
 
 # This is included in 02_integrating.qbk. If you change it, update these files, too.
 
-cmake_minimum_required(VERSION 3.5...3.22)
+cmake_minimum_required(VERSION 3.16...4.5)
 
 project(boost_mysql_example LANGUAGES CXX)
 
