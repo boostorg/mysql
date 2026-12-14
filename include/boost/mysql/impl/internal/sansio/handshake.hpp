@@ -60,38 +60,42 @@ class any_authentication_plugin
     // mysql_native_password is stateless, so only caching_sha2_password has an entry here
     csha2p_algo csha2p_;
 
+    // Emplaces a plugin of the type given by plugin_name.
+    // Returns true if the plugin name is known
+    bool emplace_by_name_impl(string_view plugin_name)
+    {
+        if (plugin_name == mnp_plugin_name)
+        {
+            type_ = type_t::mnp;
+            return true;
+        }
+        else if (plugin_name == csha2p_plugin_name)
+        {
+            type_ = type_t::csha2p;
+            csha2p_ = csha2p_algo();  // Reset any leftover state, just in case
+            return true;
+        }
+        else
+        {
+            return false;
+        }
+    }
+
 public:
     any_authentication_plugin() = default;
 
     // Emplaces a plugin of the type given by plugin_name. Errors on unknown plugin
     error_code emplace_by_name(string_view plugin_name)
     {
-        if (plugin_name == mnp_plugin_name)
-        {
-            type_ = type_t::mnp;
-            return error_code();
-        }
-        else if (plugin_name == csha2p_plugin_name)
-        {
-            type_ = type_t::csha2p;
-            csha2p_ = csha2p_algo();  // Reset any leftover state, just in case
-            return error_code();
-        }
-        else
-        {
-            return client_errc::unknown_auth_plugin;
-        }
+        return emplace_by_name_impl(plugin_name) ? error_code() : client_errc::unknown_auth_plugin;
     }
 
     // Called only from process_hello: an unknown default plugin is tolerated here,
     // we expect an auth switch to a known plugin
     void emplace_by_name_with_fallback(string_view plugin_name)
     {
-        auto ec = emplace_by_name(plugin_name);
-        if (ec == client_errc::unknown_auth_plugin)
-        {
+        if (!emplace_by_name_impl(plugin_name))
             type_ = type_t::unknown;
-        }
     }
 
     bool is_unknown() const noexcept { return type_ == type_t::unknown; }
@@ -132,8 +136,8 @@ public:
         case type_t::unknown:
             // We expected an auth switch to a known plugin, but received more_data instead
             return error_code(client_errc::bad_handshake_packet_type);
-        default:  // LCOV_EXCL_LINE
-            BOOST_ASSERT(false);  // LCOV_EXCL_LINE
+        default:                                                         // LCOV_EXCL_LINE
+            BOOST_ASSERT(false);                                         // LCOV_EXCL_LINE
             return next_action(client_errc::bad_handshake_packet_type);  // LCOV_EXCL_LINE
         }
     }
