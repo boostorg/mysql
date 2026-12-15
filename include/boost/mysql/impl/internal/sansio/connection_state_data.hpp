@@ -25,7 +25,9 @@
 
 #include <boost/assert.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace boost {
 namespace mysql {

@@ -13,6 +13,7 @@
 #include <boost/core/span.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace boost {
@@ -29,8 +30,7 @@ class vector_write_adaptor
     std::vector<std::uint8_t>& buffer_;
 
 public:
-    explicit vector_write_adaptor(std::vector<std::uint8_t>& buffer) noexcept
-     : buffer_(buffer) {}
+    explicit vector_write_adaptor(std::vector<std::uint8_t>& buffer) noexcept : buffer_(buffer) {}
 
     // Pointer to the start of the vector.
     std::uint8_t* data() noexcept { return buffer_.data(); }
