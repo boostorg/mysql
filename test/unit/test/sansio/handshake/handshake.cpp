@@ -8,8 +8,14 @@
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/error_categories.hpp>
 #include <boost/mysql/error_code.hpp>
+#include <boost/mysql/handshake_params.hpp>
 #include <boost/mysql/mariadb_server_errc.hpp>
 
+#include <boost/mysql/detail/algo_params.hpp>
+
+#include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
+
+#include <string>
 #include <vector>
 
 #include "handshake_common.hpp"
@@ -100,10 +106,12 @@ BOOST_AUTO_TEST_CASE(hello_unknown_plugin_odd_scramble)
 {
     handshake_fixture fix;
     algo_test()
-        .expect_read(server_hello_builder()
-                         .auth_plugin("unknown")
-                         .auth_data(std::vector<std::uint8_t>(30, 0xab))
-                         .build())
+        .expect_read(
+            server_hello_builder()
+                .auth_plugin("unknown")
+                .auth_data(std::vector<std::uint8_t>(30, 0xab))
+                .build()
+        )
         .expect_write(login_request_builder().auth_plugin("caching_sha2_password").auth_response({}).build())
         .expect_read(create_auth_switch_frame(2, "mysql_native_password", mnp_scramble))
         .expect_write(create_frame(3, mnp_hash))
@@ -133,11 +141,13 @@ BOOST_AUTO_TEST_CASE(hello_unknown_plugin_err)
     algo_test()
         .expect_read(server_hello_builder().auth_plugin("unknown").auth_data(mnp_scramble).build())
         .expect_write(login_request_builder().auth_plugin("caching_sha2_password").auth_response({}).build())
-        .expect_read(err_builder()
-                         .seqnum(2)
-                         .code(common_server_errc::er_access_denied_error)
-                         .message("Denied")
-                         .build_frame())
+        .expect_read(
+            err_builder()
+                .seqnum(2)
+                .code(common_server_errc::er_access_denied_error)
+                .message("Denied")
+                .build_frame()
+        )
         .check(fix, common_server_errc::er_access_denied_error, create_server_diag("Denied"));
 }
 
@@ -196,7 +206,8 @@ BOOST_AUTO_TEST_CASE(authswitch_hash_password_error)
         .expect_write(
             login_request_builder().auth_plugin("caching_sha2_password").auth_response(csha2p_hash).build()
         )
-        .expect_read(create_auth_switch_frame(2, "mysql_native_password", std::vector<std::uint8_t>(21, 0x0a))
+        .expect_read(
+            create_auth_switch_frame(2, "mysql_native_password", std::vector<std::uint8_t>(21, 0x0a))
         )
         .check(fix, client_errc::protocol_value_error);
 }
@@ -217,11 +228,13 @@ BOOST_AUTO_TEST_CASE(authswitch_error)
         )
         .expect_read(create_auth_switch_frame(2, "mysql_native_password", mnp_scramble))
         .expect_write(create_frame(3, mnp_hash))
-        .expect_read(err_builder()
-                         .seqnum(4)
-                         .code(common_server_errc::er_access_denied_error)
-                         .message("Denied")
-                         .build_frame())
+        .expect_read(
+            err_builder()
+                .seqnum(4)
+                .code(common_server_errc::er_access_denied_error)
+                .message("Denied")
+                .build_frame()
+        )
         .check(fix, common_server_errc::er_access_denied_error, create_server_diag("Denied"));
 }
 
@@ -233,11 +246,13 @@ BOOST_AUTO_TEST_CASE(authswitch_error_flavor)
 
     // Run the test
     algo_test()
-        .expect_read(server_hello_builder()
-                         .version("11.4.2-MariaDB-ubu2404")
-                         .auth_plugin("caching_sha2_password")
-                         .auth_data(csha2p_scramble)
-                         .build())
+        .expect_read(
+            server_hello_builder()
+                .version("11.4.2-MariaDB-ubu2404")
+                .auth_plugin("caching_sha2_password")
+                .auth_data(csha2p_scramble)
+                .build()
+        )
         .expect_write(
             login_request_builder().auth_plugin("caching_sha2_password").auth_response(csha2p_hash).build()
         )
@@ -384,11 +399,13 @@ BOOST_AUTO_TEST_CASE(moredata_error_flavor)
 
     // Run the test
     algo_test()
-        .expect_read(server_hello_builder()
-                         .version("11.4.2-MariaDB-ubu2404")
-                         .auth_plugin("caching_sha2_password")
-                         .auth_data(csha2p_scramble)
-                         .build())
+        .expect_read(
+            server_hello_builder()
+                .version("11.4.2-MariaDB-ubu2404")
+                .auth_plugin("caching_sha2_password")
+                .auth_data(csha2p_scramble)
+                .build()
+        )
         .expect_write(
             login_request_builder().auth_plugin("caching_sha2_password").auth_response(csha2p_hash).build()
         )
@@ -445,6 +462,33 @@ BOOST_AUTO_TEST_CASE(network_errors_read_moredata)
         )
         .expect_read(client_errc::wrong_num_params)
         .check(fix, client_errc::wrong_num_params);
+}
+
+// Handshake wipes out state, so it can be called regardless of the session status
+BOOST_AUTO_TEST_CASE(check_status)
+{
+    constexpr connection_status all_status[] = {
+        connection_status::not_connected,
+        connection_status::ready,
+        connection_status::engaged_in_multi_function,
+    };
+
+    for (const auto status : all_status)
+    {
+        BOOST_TEST_CONTEXT(status)
+        {
+            // Setup
+            detail::connection_state_data st{4096u};
+            st.status = status;
+
+            // Run the check
+            auto ec = detail::handshake_algo::check_status(
+                st,
+                detail::handshake_algo_params{handshake_params("example_user", password), false, {}}
+            );
+            BOOST_TEST(ec == error_code());
+        }
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

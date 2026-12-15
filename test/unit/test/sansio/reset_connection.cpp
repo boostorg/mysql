@@ -11,10 +11,14 @@
 #include <boost/mysql/diagnostics.hpp>
 #include <boost/mysql/error_code.hpp>
 
+#include <boost/mysql/detail/algo_params.hpp>
+
+#include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/reset_connection.hpp>
-#include <boost/mysql/impl/internal/sansio/run_pipeline.hpp>
 
 #include <boost/test/unit_test.hpp>
+
+#include <cstddef>
 
 #include "test_common/create_diagnostics.hpp"
 #include "test_common/printing.hpp"
@@ -27,6 +31,8 @@
 
 using namespace boost::mysql::test;
 using namespace boost::mysql;
+using detail::reset_connection_algo;
+using detail::reset_connection_algo_params;
 
 BOOST_AUTO_TEST_SUITE(test_reset_connection)
 
@@ -105,12 +111,13 @@ BOOST_AUTO_TEST_CASE(read_response_error_packet)
 }
 
 //
-// setup_reset_connection_pipeline: running a pipeline with these parameters
-// has the intended effect
+// reset_connection_algo
 //
 struct reset_conn_fixture : algo_fixture_base
 {
-    detail::run_pipeline_algo algo{detail::setup_reset_connection_pipeline(st).value()};
+    reset_connection_algo algo{reset_connection_algo_params{}};
+
+    reset_conn_fixture(std::size_t max_bufsize = default_max_buffsize) : algo_fixture_base(max_bufsize) {}
 };
 
 BOOST_AUTO_TEST_CASE(success)
@@ -155,8 +162,18 @@ BOOST_AUTO_TEST_CASE(reset_conn_error_response)
         .check(fix, common_server_errc::er_bad_db_error, create_server_diag("my_message"));
 }
 
+// Serialization errors
+BOOST_AUTO_TEST_CASE(reset_conn_error_max_buffer_size)
+{
+    // Setup. The reset connection message (4 byte header + 1 byte body) doesn't fit
+    reset_conn_fixture fix(4u);
+
+    // Run the algo
+    algo_test().check(fix, client_errc::max_buffer_size_exceeded);
+}
+
 // Connection status checked correctly
-BOOST_AUTO_TEST_CASE(reset_conn_error_invalid_connection_status)
+BOOST_AUTO_TEST_CASE(reset_conn_check_status)
 {
     struct
     {
@@ -165,6 +182,7 @@ BOOST_AUTO_TEST_CASE(reset_conn_error_invalid_connection_status)
     } test_cases[] = {
         {detail::connection_status::not_connected,             client_errc::not_connected            },
         {detail::connection_status::engaged_in_multi_function, client_errc::engaged_in_multi_function},
+        {detail::connection_status::ready,                     error_code()                          },
     };
 
     for (const auto& tc : test_cases)
@@ -172,11 +190,12 @@ BOOST_AUTO_TEST_CASE(reset_conn_error_invalid_connection_status)
         BOOST_TEST_CONTEXT(tc.status)
         {
             // Setup
-            reset_conn_fixture fix;
-            fix.st.status = tc.status;
+            detail::connection_state_data st{4096u};
+            st.status = tc.status;
 
-            // Run the algo
-            algo_test().check(fix, tc.expected_err);
+            // Run the check
+            auto ec = reset_connection_algo::check_status(st, reset_connection_algo_params{});
+            BOOST_TEST(ec == tc.expected_err);
         }
     }
 }

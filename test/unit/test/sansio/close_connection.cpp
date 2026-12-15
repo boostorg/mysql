@@ -5,16 +5,23 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
+#include <boost/mysql/client_errc.hpp>
+#include <boost/mysql/error_code.hpp>
+
+#include <boost/mysql/detail/algo_params.hpp>
+
 #include <boost/mysql/impl/internal/sansio/close_connection.hpp>
 #include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 
 #include <boost/asio/error.hpp>
 #include <boost/test/unit_test.hpp>
 
+#include <cstddef>
 #include <vector>
 
 #include "test_unit/algo_test.hpp"
 #include "test_unit/create_frame.hpp"
+#include "test_unit/printing.hpp"
 
 namespace asio = boost::asio;
 using namespace boost::mysql::test;
@@ -28,6 +35,8 @@ BOOST_AUTO_TEST_SUITE(test_close_connection)
 struct fixture : algo_fixture_base
 {
     detail::close_connection_algo algo{{}};
+
+    fixture(std::size_t max_bufsize = default_max_buffsize) : algo_fixture_base(max_bufsize) {}
 };
 
 // A serialized quit request
@@ -126,6 +135,30 @@ BOOST_AUTO_TEST_CASE(error_quit_close)
         .expect_close(asio::error::shut_down)
         .will_set_status(connection_status::not_connected)  // state change happens even if quit fails
         .check(fix, asio::error::network_reset);            // the 1st error code wins
+}
+
+// close can be called regardless of the session status
+BOOST_AUTO_TEST_CASE(check_status)
+{
+    constexpr connection_status all_status[] = {
+        connection_status::not_connected,
+        connection_status::ready,
+        connection_status::engaged_in_multi_function,
+    };
+
+    for (const auto status : all_status)
+    {
+        BOOST_TEST_CONTEXT(status)
+        {
+            // Setup
+            detail::connection_state_data st{4096u};
+            st.status = status;
+
+            // Run the check
+            auto ec = detail::close_connection_algo::check_status(st, detail::close_connection_algo_params{});
+            BOOST_TEST(ec == error_code());
+        }
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

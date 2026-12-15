@@ -6,8 +6,10 @@
 //
 
 #include <boost/mysql/diagnostics.hpp>
+#include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/error_code.hpp>
 
+#include <boost/mysql/detail/algo_params.hpp>
 #include <boost/mysql/detail/next_action.hpp>
 
 #include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
@@ -17,6 +19,7 @@
 #include <boost/asio/error.hpp>
 #include <boost/test/unit_test.hpp>
 
+#include <cstddef>
 #include <vector>
 
 #include "test_common/assert_buffer_equals.hpp"
@@ -36,6 +39,8 @@ BOOST_AUTO_TEST_SUITE(test_quit_connection)
 struct fixture : algo_fixture_base
 {
     detail::quit_connection_algo algo{{}};
+
+    fixture(std::size_t max_bufsize = default_max_buffsize) : algo_fixture_base(max_bufsize) {}
 };
 
 // A serialized quit request
@@ -136,24 +141,38 @@ BOOST_AUTO_TEST_CASE(ssl_error_shutdown)
         .check(fix);  // SSL shutdown errors ignored
 }
 
-// quit runs regardless of the session status we have
-BOOST_AUTO_TEST_CASE(status_ignored)
+// Serialization errors
+BOOST_AUTO_TEST_CASE(error_max_buffer_size)
 {
-    constexpr connection_status test_status[] = {
+    // Setup. The quit message (4 byte header + 1 byte body) doesn't fit
+    fixture fix(4u);
+
+    // Run the algo. State change happens even if the quit request can't be serialized
+    algo_test()
+        .will_set_status(connection_status::not_connected)
+        .check(fix, client_errc::max_buffer_size_exceeded);
+}
+
+// quit runs regardless of the session status we have
+BOOST_AUTO_TEST_CASE(check_status)
+{
+    constexpr connection_status all_status[] = {
         connection_status::not_connected,
-        connection_status::engaged_in_multi_function
+        connection_status::ready,
+        connection_status::engaged_in_multi_function,
     };
 
-    for (const auto status : test_status)
+    for (const auto status : all_status)
     {
         BOOST_TEST_CONTEXT(status)
         {
             // Setup
-            fixture fix;
-            fix.st.status = connection_status::not_connected;
+            detail::connection_state_data st{4096u};
+            st.status = status;
 
-            // Run the algo
-            algo_test().expect_write(expected_request()).check(fix);
+            // Run the check
+            auto ec = detail::quit_connection_algo::check_status(st, detail::quit_connection_algo_params{});
+            BOOST_TEST(ec == error_code());
         }
     }
 }

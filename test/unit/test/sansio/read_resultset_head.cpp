@@ -9,8 +9,11 @@
 #include <boost/mysql/column_type.hpp>
 #include <boost/mysql/common_server_errc.hpp>
 #include <boost/mysql/diagnostics.hpp>
+#include <boost/mysql/error_code.hpp>
 #include <boost/mysql/field_view.hpp>
 #include <boost/mysql/string_view.hpp>
+
+#include <boost/mysql/detail/algo_params.hpp>
 
 #include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/read_resultset_head.hpp>
@@ -57,7 +60,7 @@ struct fixture : algo_fixture_base
 };
 
 // Test cases to verify is_top_level = true and false.
-// With is_top_level = false, status checks and transitions are not performed.
+// With is_top_level = false, status transitions are not performed.
 // Using connection_status::not_connected in this case helps verify that no transition is performed.
 constexpr struct
 {
@@ -147,13 +150,15 @@ BOOST_AUTO_TEST_CASE(success_rows_available)
     // Run the algo. The multi-function operation is still in-progress
     algo_test()
         .expect_read(create_frame(1, {0x01}))  // 1 metadata follows
-        .expect_read(buffer_builder()
-                         .add(create_coldef_frame(
-                             2,
-                             meta_builder().type(column_type::varchar).name("f1").build_coldef()
-                         ))
-                         .add(create_text_row_message(3, "abc"))
-                         .build())
+        .expect_read(
+            buffer_builder()
+                .add(create_coldef_frame(
+                    2,
+                    meta_builder().type(column_type::varchar).name("f1").build_coldef()
+                ))
+                .add(create_text_row_message(3, "abc"))
+                .build()
+        )
         .check(fix);
 
     // We've read the response but not the rows
@@ -174,10 +179,12 @@ BOOST_AUTO_TEST_CASE(success_ok_packet_next_resultset)
 
             // Run the algo. The multi-function operation is still in progress
             algo_test()
-                .expect_read(buffer_builder()
-                                 .add(create_ok_frame(1, ok_builder().info("1st").more_results(true).build()))
-                                 .add(create_ok_frame(2, ok_builder().info("2nd").build()))
-                                 .build())
+                .expect_read(
+                    buffer_builder()
+                        .add(create_ok_frame(1, ok_builder().info("1st").more_results(true).build()))
+                        .add(create_ok_frame(2, ok_builder().info("2nd").build()))
+                        .build()
+                )
                 .check(fix);
 
             // Verify
@@ -291,11 +298,13 @@ BOOST_AUTO_TEST_CASE(error_deserialize_execution_response)
 
             // Run the algo
             algo_test()
-                .expect_read(err_builder()
-                                 .seqnum(1)
-                                 .code(common_server_errc::er_bad_db_error)
-                                 .message("no_db")
-                                 .build_frame())
+                .expect_read(
+                    err_builder()
+                        .seqnum(1)
+                        .code(common_server_errc::er_bad_db_error)
+                        .message("no_db")
+                        .build_frame()
+                )
                 .will_set_status(
                     // errors end multi-function operations. Transition performed only if is_top_level=true
                     tc.is_top_level ? connection_status::ready : fix.st.status
@@ -386,29 +395,47 @@ BOOST_AUTO_TEST_CASE(error_on_meta)
 }
 
 // Connection status checked correctly
-BOOST_AUTO_TEST_CASE(error_invalid_connection_status)
+BOOST_AUTO_TEST_CASE(check_status)
 {
     struct
     {
         connection_status status;
         error_code expected_err;
     } test_cases[] = {
-        {connection_status::not_connected, client_errc::not_connected                },
-        {connection_status::ready,         client_errc::not_engaged_in_multi_function},
+        {connection_status::not_connected,             client_errc::not_connected                },
+        {connection_status::ready,                     client_errc::not_engaged_in_multi_function},
+        {connection_status::engaged_in_multi_function, error_code()                              },
     };
 
     for (const auto& tc : test_cases)
     {
         BOOST_TEST_CONTEXT(tc.status)
         {
-            // Setup
-            fixture fix;
-            fix.st.status = tc.status;
+            // Setup. The processor is reading head
+            detail::connection_state_data st{4096u};
+            st.status = tc.status;
+            mock_execution_processor proc;
 
-            // Run the algo
-            algo_test().check(fix, tc.expected_err);
+            // Run the check
+            auto ec = detail::read_resultset_head_algo::check_status(st, {&proc});
+            BOOST_TEST(ec == tc.expected_err);
         }
     }
+}
+
+// Status checks ignored if the processor is not reading head
+BOOST_AUTO_TEST_CASE(check_status_not_reading_head)
+{
+    // Setup
+    detail::connection_state_data st{4096u};
+    st.status = connection_status::not_connected;
+    mock_execution_processor proc_complete, proc_reading_rows;
+    add_ok(proc_complete, ok_builder().build());
+    add_meta(proc_reading_rows, {meta_builder().type(column_type::bit).build_coldef()});
+
+    // Run the checks
+    BOOST_TEST(detail::read_resultset_head_algo::check_status(st, {&proc_complete}) == error_code());
+    BOOST_TEST(detail::read_resultset_head_algo::check_status(st, {&proc_reading_rows}) == error_code());
 }
 
 BOOST_AUTO_TEST_CASE(reset)

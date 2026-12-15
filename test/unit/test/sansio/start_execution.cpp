@@ -14,6 +14,7 @@
 #include <boost/mysql/error_code.hpp>
 #include <boost/mysql/metadata_mode.hpp>
 
+#include <boost/mysql/detail/algo_params.hpp>
 #include <boost/mysql/detail/any_execution_request.hpp>
 #include <boost/mysql/detail/resultset_encoding.hpp>
 
@@ -70,7 +71,7 @@ struct fixture : algo_fixture_base
 };
 
 // Test cases to verify is_top_level = true and false.
-// With is_top_level = false, status checks and transitions are not performed.
+// With is_top_level = false, status transitions are not performed.
 // Using connection_status::not_connected in this case helps verify that no transition is performed.
 constexpr struct
 {
@@ -186,7 +187,7 @@ BOOST_AUTO_TEST_CASE(error_max_buffer_size)
 }
 
 // Connection status checked correctly
-BOOST_AUTO_TEST_CASE(error_invalid_connection_status)
+BOOST_AUTO_TEST_CASE(check_status)
 {
     struct
     {
@@ -195,6 +196,7 @@ BOOST_AUTO_TEST_CASE(error_invalid_connection_status)
     } test_cases[] = {
         {connection_status::not_connected,             client_errc::not_connected            },
         {connection_status::engaged_in_multi_function, client_errc::engaged_in_multi_function},
+        {connection_status::ready,                     error_code()                          },
     };
 
     for (const auto& tc : test_cases)
@@ -202,11 +204,15 @@ BOOST_AUTO_TEST_CASE(error_invalid_connection_status)
         BOOST_TEST_CONTEXT(tc.status)
         {
             // Setup
-            fixture fix;
-            fix.st.status = tc.status;
+            detail::connection_state_data st{4096u};
+            st.status = tc.status;
 
-            // Run the algo
-            algo_test().check(fix, tc.expected_err);
+            // Run the check
+            auto ec = detail::start_execution_algo::check_status(
+                st,
+                detail::start_execution_algo_params{any_execution_request("SELECT 1"), nullptr}
+            );
+            BOOST_TEST(ec == tc.expected_err);
         }
     }
 }

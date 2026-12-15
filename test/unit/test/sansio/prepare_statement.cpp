@@ -5,10 +5,15 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
+#include <boost/mysql/client_errc.hpp>
+#include <boost/mysql/error_code.hpp>
 #include <boost/mysql/statement.hpp>
+
+#include <boost/mysql/detail/algo_params.hpp>
 
 #include <boost/mysql/impl/internal/protocol/impl/protocol_types.hpp>
 #include <boost/mysql/impl/internal/protocol/impl/serialization_context.hpp>
+#include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/prepare_statement.hpp>
 
 #include <boost/test/unit_test.hpp>
@@ -219,7 +224,7 @@ BOOST_AUTO_TEST_CASE(prepare_error_max_buffer_size)
 }
 
 // Connection status checked correctly
-BOOST_AUTO_TEST_CASE(prepare_error_invalid_connection_status)
+BOOST_AUTO_TEST_CASE(prepare_check_status)
 {
     struct
     {
@@ -228,6 +233,7 @@ BOOST_AUTO_TEST_CASE(prepare_error_invalid_connection_status)
     } test_cases[] = {
         {detail::connection_status::not_connected,             client_errc::not_connected            },
         {detail::connection_status::engaged_in_multi_function, client_errc::engaged_in_multi_function},
+        {detail::connection_status::ready,                     error_code()                          },
     };
 
     for (const auto& tc : test_cases)
@@ -235,11 +241,15 @@ BOOST_AUTO_TEST_CASE(prepare_error_invalid_connection_status)
         BOOST_TEST_CONTEXT(tc.status)
         {
             // Setup
-            prepare_fixture fix;
-            fix.st.status = tc.status;
+            detail::connection_state_data st{4096u};
+            st.status = tc.status;
 
-            // Run the algo
-            algo_test().check(fix, tc.expected_err);
+            // Run the check
+            auto ec = detail::prepare_statement_algo::check_status(
+                st,
+                detail::prepare_statement_algo_params{"SELECT 1"}
+            );
+            BOOST_TEST(ec == tc.expected_err);
         }
     }
 }

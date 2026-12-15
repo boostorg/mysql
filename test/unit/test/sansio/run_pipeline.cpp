@@ -18,6 +18,7 @@
 #include <boost/mysql/detail/pipeline.hpp>
 #include <boost/mysql/detail/resultset_encoding.hpp>
 
+#include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/run_pipeline.hpp>
 
 #include <boost/asio/error.hpp>
@@ -669,8 +670,15 @@ BOOST_AUTO_TEST_CASE(reusing_responses)
 }
 
 // Connection status checked correctly
-BOOST_AUTO_TEST_CASE(error_invalid_connection_status)
+BOOST_AUTO_TEST_CASE(check_status)
 {
+    const std::array<pipeline_request_stage, 2> stages{
+        {
+         {pipeline_stage_kind::execute, 42u, resultset_encoding::binary},
+         {pipeline_stage_kind::prepare_statement, 11u, {}},
+         }
+    };
+
     struct
     {
         detail::connection_status status;
@@ -678,6 +686,7 @@ BOOST_AUTO_TEST_CASE(error_invalid_connection_status)
     } test_cases[] = {
         {detail::connection_status::not_connected,             client_errc::not_connected            },
         {detail::connection_status::engaged_in_multi_function, client_errc::engaged_in_multi_function},
+        {detail::connection_status::ready,                     error_code()                          },
     };
 
     for (const auto& tc : test_cases)
@@ -685,17 +694,12 @@ BOOST_AUTO_TEST_CASE(error_invalid_connection_status)
         BOOST_TEST_CONTEXT(tc.status)
         {
             // Setup
-            const std::array<pipeline_request_stage, 2> stages{
-                {
-                 {pipeline_stage_kind::execute, 42u, resultset_encoding::binary},
-                 {pipeline_stage_kind::prepare_statement, 11u, {}},
-                 }
-            };
-            fixture fix(stages);
-            fix.st.status = tc.status;
+            detail::connection_state_data st{4096u};
+            st.status = tc.status;
 
-            // Run the test
-            algo_test().check(fix, tc.expected_err);
+            // Run the check
+            auto ec = detail::run_pipeline_algo::check_status(st, {mock_request, stages, nullptr});
+            BOOST_TEST(ec == tc.expected_err);
         }
     }
 }

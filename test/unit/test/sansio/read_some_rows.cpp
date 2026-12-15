@@ -8,6 +8,9 @@
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/common_server_errc.hpp>
 #include <boost/mysql/diagnostics.hpp>
+#include <boost/mysql/error_code.hpp>
+
+#include <boost/mysql/detail/algo_params.hpp>
 
 #include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/read_some_rows.hpp>
@@ -35,6 +38,7 @@ namespace asio = boost::asio;
 using boost::span;
 using detail::connection_status;
 using detail::output_ref;
+using detail::read_some_rows_algo;
 
 BOOST_AUTO_TEST_SUITE(test_read_some_rows)
 
@@ -75,7 +79,7 @@ struct fixture : algo_fixture_base
 };
 
 // Test cases to verify is_top_level = true and false.
-// With is_top_level = false, status checks and transitions are not performed.
+// With is_top_level = false, status transitions are not performed.
 // Using connection_status::not_connected in this case helps verify that no transition is performed.
 constexpr struct
 {
@@ -163,10 +167,12 @@ BOOST_AUTO_TEST_CASE(batch_with_rows)
 
             // Run the algo. Single, long read that yields two rows
             algo_test()
-                .expect_read(buffer_builder()
-                                 .add(create_text_row_message(42, "abc"))
-                                 .add(create_text_row_message(43, "von"))
-                                 .build())
+                .expect_read(
+                    buffer_builder()
+                        .add(create_text_row_message(42, "abc"))
+                        .add(create_text_row_message(43, "von"))
+                        .build()
+                )
                 .check(fix);
 
             // Validate
@@ -195,14 +201,16 @@ BOOST_AUTO_TEST_CASE(batch_with_rows_eof)
 
             // Run the algo. Single, long read that yields rows and eof
             algo_test()
-                .expect_read(buffer_builder()
-                                 .add(create_text_row_message(42, "abc"))
-                                 .add(create_text_row_message(43, "von"))
-                                 .add(create_eof_frame(
-                                     44,
-                                     ok_builder().affected_rows(1).info("1st").more_results(true).build()
-                                 ))
-                                 .build())
+                .expect_read(
+                    buffer_builder()
+                        .add(create_text_row_message(42, "abc"))
+                        .add(create_text_row_message(43, "von"))
+                        .add(create_eof_frame(
+                            44,
+                            ok_builder().affected_rows(1).info("1st").more_results(true).build()
+                        ))
+                        .build()
+                )
                 .check(fix);
 
             // Validate
@@ -266,12 +274,14 @@ BOOST_AUTO_TEST_CASE(batch_with_rows_out_of_span_space)
     // Run the algo. Single, long read that yields 4 rows.
     // We have only space for 3
     algo_test()
-        .expect_read(buffer_builder()
-                         .add(create_text_row_message(42, "aaa"))
-                         .add(create_text_row_message(43, "bbb"))
-                         .add(create_text_row_message(44, "ccc"))
-                         .add(create_text_row_message(45, "ddd"))
-                         .build())
+        .expect_read(
+            buffer_builder()
+                .add(create_text_row_message(42, "aaa"))
+                .add(create_text_row_message(43, "bbb"))
+                .add(create_text_row_message(44, "ccc"))
+                .add(create_text_row_message(45, "ddd"))
+                .build()
+        )
         .check(fix);
 
     // Validate
@@ -295,11 +305,13 @@ BOOST_AUTO_TEST_CASE(successive_calls_keep_parsing_state)
     // Run the algo
     auto eof = create_eof_frame(44, ok_builder().affected_rows(1).info("1st").build());
     algo_test()
-        .expect_read(buffer_builder()
-                         .add(create_text_row_message(42, "aaa"))
-                         .add(create_text_row_message(43, "bbb"))
-                         .add(boost::span<const std::uint8_t>(eof).subspan(0, 6))  // OK partially received
-                         .build())
+        .expect_read(
+            buffer_builder()
+                .add(create_text_row_message(42, "aaa"))
+                .add(create_text_row_message(43, "bbb"))
+                .add(boost::span<const std::uint8_t>(eof).subspan(0, 6))  // OK partially received
+                .build()
+        )
         .check(fix);
 
     // Validate
@@ -399,10 +411,12 @@ BOOST_AUTO_TEST_CASE(error_seqnum_mismatch_successive_messages)
 
             // Run the algo
             algo_test()
-                .expect_read(buffer_builder()
-                                 .add(create_text_row_message(42, "abc"))
-                                 .add(create_text_row_message(45, "von"))  // seqnum mismatch here
-                                 .build())
+                .expect_read(
+                    buffer_builder()
+                        .add(create_text_row_message(42, "abc"))
+                        .add(create_text_row_message(45, "von"))  // seqnum mismatch here
+                        .build()
+                )
                 .will_set_status(
                     // Errors finish multi-function ops. Transition only performed if is_top_level = true
                     tc.is_top_level ? connection_status::ready : fix.st.status
@@ -461,8 +475,12 @@ BOOST_AUTO_TEST_CASE(error_on_row_ok_packet)
                 .check(fix, client_errc::num_resultsets_mismatch);
 
             // Validate
-            fix.proc.num_calls().on_num_meta(1).on_meta(1).on_row_ok_packet(1).on_row_batch_start(1).validate(
-            );
+            fix.proc.num_calls()
+                .on_num_meta(1)
+                .on_meta(1)
+                .on_row_ok_packet(1)
+                .on_row_batch_start(1)
+                .validate();
         }
     }
 }
@@ -479,11 +497,13 @@ BOOST_AUTO_TEST_CASE(error_deserialize_row_message)
 
             // Run the algo
             algo_test()
-                .expect_read(err_builder()
-                                 .seqnum(42)
-                                 .code(common_server_errc::er_alter_info)
-                                 .message("abc")
-                                 .build_frame())
+                .expect_read(
+                    err_builder()
+                        .seqnum(42)
+                        .code(common_server_errc::er_alter_info)
+                        .message("abc")
+                        .build_frame()
+                )
                 .will_set_status(
                     // Errors finish multi-function ops. Transition only performed if is_top_level = true
                     tc.is_top_level ? connection_status::ready : fix.st.status
@@ -497,29 +517,48 @@ BOOST_AUTO_TEST_CASE(error_deserialize_row_message)
 }
 
 // Connection status checked correctly
-BOOST_AUTO_TEST_CASE(error_invalid_connection_status)
+BOOST_AUTO_TEST_CASE(check_status)
 {
     struct
     {
         connection_status status;
         error_code expected_err;
     } test_cases[] = {
-        {connection_status::not_connected, client_errc::not_connected                },
-        {connection_status::ready,         client_errc::not_engaged_in_multi_function},
+        {connection_status::not_connected,             client_errc::not_connected                },
+        {connection_status::ready,                     client_errc::not_engaged_in_multi_function},
+        {connection_status::engaged_in_multi_function, error_code()                              },
     };
 
     for (const auto& tc : test_cases)
     {
         BOOST_TEST_CONTEXT(tc.status)
         {
-            // Setup
-            fixture fix;
-            fix.st.status = tc.status;
+            // Setup. The processor is reading rows
+            detail::connection_state_data st{4096u};
+            st.status = tc.status;
+            mock_execution_processor proc;
+            add_meta(proc, {meta_builder().type(column_type::varchar).build_coldef()});
 
-            // Run the algo
-            algo_test().check(fix, tc.expected_err);
+            // Run the check
+            auto ec = detail::read_some_rows_algo::check_status(st, {&proc, output_ref()});
+            BOOST_TEST(ec == tc.expected_err);
         }
     }
+}
+
+// Status checks ignored if we're not reading rows
+BOOST_AUTO_TEST_CASE(check_status_not_reading_rows)
+{
+    // Setup
+    detail::connection_state_data st{4096u};
+    st.status = connection_status::not_connected;
+    mock_execution_processor proc_complete, proc_reading_head;
+    add_ok(proc_complete, ok_builder().build());
+    add_ok(proc_reading_head, ok_builder().more_results(true).build());
+
+    // Run the checks
+    BOOST_TEST(read_some_rows_algo::check_status(st, {&proc_complete, output_ref()}) == error_code());
+    BOOST_TEST(read_some_rows_algo::check_status(st, {&proc_reading_head, output_ref()}) == error_code());
 }
 
 BOOST_AUTO_TEST_CASE(reset)

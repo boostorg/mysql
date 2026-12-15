@@ -12,6 +12,9 @@
 #include <boost/mysql/error_code.hpp>
 #include <boost/mysql/string_view.hpp>
 
+#include <boost/mysql/detail/algo_params.hpp>
+
+#include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/set_character_set.hpp>
 
 #include <boost/core/span.hpp>
@@ -194,7 +197,7 @@ BOOST_AUTO_TEST_CASE(set_charset_error_max_buffer_size)
 }
 
 // Connection status checked correctly
-BOOST_AUTO_TEST_CASE(set_charset_error_invalid_connection_status)
+BOOST_AUTO_TEST_CASE(set_charset_check_status)
 {
     struct
     {
@@ -203,6 +206,7 @@ BOOST_AUTO_TEST_CASE(set_charset_error_invalid_connection_status)
     } test_cases[] = {
         {detail::connection_status::not_connected,             client_errc::not_connected            },
         {detail::connection_status::engaged_in_multi_function, client_errc::engaged_in_multi_function},
+        {detail::connection_status::ready,                     error_code()                          },
     };
 
     for (const auto& tc : test_cases)
@@ -210,11 +214,15 @@ BOOST_AUTO_TEST_CASE(set_charset_error_invalid_connection_status)
         BOOST_TEST_CONTEXT(tc.status)
         {
             // Setup
-            set_charset_fixture fix;
-            fix.st.status = tc.status;
+            detail::connection_state_data st{4096u};
+            st.status = tc.status;
 
-            // Run the algo
-            algo_test().check(fix, tc.expected_err);
+            // Run the check
+            auto ec = detail::set_character_set_algo::check_status(
+                st,
+                detail::set_character_set_algo_params{utf8mb4_charset}
+            );
+            BOOST_TEST(ec == tc.expected_err);
         }
     }
 }

@@ -7,14 +7,20 @@
 
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/column_type.hpp>
+#include <boost/mysql/error_code.hpp>
 
+#include <boost/mysql/detail/algo_params.hpp>
 #include <boost/mysql/detail/any_execution_request.hpp>
 #include <boost/mysql/detail/execution_processor/execution_processor.hpp>
 #include <boost/mysql/detail/resultset_encoding.hpp>
 
+#include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/execute.hpp>
 
 #include <boost/test/unit_test.hpp>
+
+#include <cstddef>
+#include <string>
 
 #include "test_common/buffer_concat.hpp"
 #include "test_common/check_meta.hpp"
@@ -72,11 +78,13 @@ BOOST_AUTO_TEST_CASE(read_response_single_row_batch)
     algo_test()
         .expect_read(create_frame(42, {0x01}))  // OK, 1 column
         .expect_read(create_coldef_frame(43, meta_builder().type(column_type::bigint).build_coldef()))
-        .expect_read(buffer_builder()
-                         .add(create_text_row_message(44, 42))
-                         .add(create_text_row_message(45, 43))
-                         .add(create_eof_frame(46, ok_builder().affected_rows(10u).info("1st").build()))
-                         .build())
+        .expect_read(
+            buffer_builder()
+                .add(create_text_row_message(44, 42))
+                .add(create_text_row_message(45, 43))
+                .add(create_eof_frame(46, ok_builder().affected_rows(10u).info("1st").build()))
+                .build()
+        )
         .check(fix);
 
     // Verify
@@ -179,7 +187,10 @@ struct execute_fixture : algo_fixture_base
     mock_execution_processor proc;
     detail::execute_algo algo;
 
-    execute_fixture(any_execution_request req = {"SELECT 1"}) : algo({req, &proc}) {}
+    execute_fixture(any_execution_request req = {"SELECT 1"}, std::size_t max_bufsize = default_max_buffsize)
+        : algo_fixture_base(max_bufsize), algo({req, &proc})
+    {
+    }
 };
 
 BOOST_AUTO_TEST_CASE(execute_success_eof)
@@ -210,11 +221,13 @@ BOOST_AUTO_TEST_CASE(execute_success_rows)
         .expect_write(create_frame(0, serialized_select_1))
         .expect_read(create_frame(1, {0x01}))  // OK, 1 column
         .expect_read(create_coldef_frame(2, meta_builder().type(column_type::bigint).build_coldef()))
-        .expect_read(buffer_builder()
-                         .add(create_text_row_message(3, 42))
-                         .add(create_text_row_message(4, 43))
-                         .add(create_eof_frame(5, ok_builder().affected_rows(10u).info("1st").build()))
-                         .build())
+        .expect_read(
+            buffer_builder()
+                .add(create_text_row_message(3, 42))
+                .add(create_text_row_message(4, 43))
+                .add(create_eof_frame(5, ok_builder().affected_rows(10u).info("1st").build()))
+                .build()
+        )
         .check(fix);
 
     // Verify
@@ -259,7 +272,7 @@ BOOST_AUTO_TEST_CASE(execute_error_network_error)
 }
 
 // Connection status checked correctly
-BOOST_AUTO_TEST_CASE(execute_error_invalid_connection_status)
+BOOST_AUTO_TEST_CASE(execute_check_status)
 {
     struct
     {
@@ -268,6 +281,7 @@ BOOST_AUTO_TEST_CASE(execute_error_invalid_connection_status)
     } test_cases[] = {
         {detail::connection_status::not_connected,             client_errc::not_connected            },
         {detail::connection_status::engaged_in_multi_function, client_errc::engaged_in_multi_function},
+        {detail::connection_status::ready,                     error_code()                          },
     };
 
     for (const auto& tc : test_cases)
@@ -275,11 +289,15 @@ BOOST_AUTO_TEST_CASE(execute_error_invalid_connection_status)
         BOOST_TEST_CONTEXT(tc.status)
         {
             // Setup
-            execute_fixture fix;
-            fix.st.status = tc.status;
+            detail::connection_state_data st{4096u};
+            st.status = tc.status;
 
-            // Run the algo
-            algo_test().check(fix, tc.expected_err);
+            // Run the check
+            auto ec = detail::execute_algo::check_status(
+                st,
+                detail::execute_algo_params{any_execution_request("SELECT 1"), nullptr}
+            );
+            BOOST_TEST(ec == tc.expected_err);
         }
     }
 }
