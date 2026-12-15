@@ -160,8 +160,9 @@ class connection_impl
         std::false_type /* has_void_result */
     )
     {
+        using result_t = typename AlgoParams::result_type;
         engine_->run(setup(*st_, diag, params), ec);
-        return get_result<AlgoParams>(*st_);
+        return ec ? result_t{} : get_result<AlgoParams>(*st_);
     }
 
     template <class AlgoParams, class Handler>
