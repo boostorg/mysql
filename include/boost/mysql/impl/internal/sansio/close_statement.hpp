@@ -41,6 +41,7 @@ class close_statement_algo
         auto res2 = serialize_top_level(ping_command{}, writer);
         if (BOOST_UNLIKELY(res2.err.failed()))
             return res2.err;
+        read_response_.sequence_number() = res2.seqnum;
         return next_action::write({writer, false});
     }
 
