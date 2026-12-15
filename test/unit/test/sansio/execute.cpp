@@ -7,6 +7,7 @@
 
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/column_type.hpp>
+#include <boost/mysql/common_server_errc.hpp>
 #include <boost/mysql/error_code.hpp>
 
 #include <boost/mysql/detail/algo_params.hpp>
@@ -20,12 +21,13 @@
 #include <boost/test/unit_test.hpp>
 
 #include <cstddef>
-#include <string>
 
 #include "test_common/buffer_concat.hpp"
 #include "test_common/check_meta.hpp"
+#include "test_common/create_diagnostics.hpp"
 #include "test_unit/algo_test.hpp"
 #include "test_unit/create_coldef_frame.hpp"
+#include "test_unit/create_err.hpp"
 #include "test_unit/create_frame.hpp"
 #include "test_unit/create_meta.hpp"
 #include "test_unit/create_ok.hpp"
@@ -269,6 +271,85 @@ BOOST_AUTO_TEST_CASE(execute_error_network_error)
         .expect_read(create_text_row_message(4, 43))
         .expect_read(create_eof_frame(5, ok_builder().affected_rows(10u).info("1st").build()))
         .check_network_errors<execute_fixture>();
+}
+
+// Errors in sub-algorithms leave the connection status as it was
+// (and not as 'engaged in multi-function operation')
+BOOST_AUTO_TEST_CASE(execute_error_start_execution_keeps_status)
+{
+    // Setup
+    execute_fixture fix;
+
+    // Run the algo. The server replies to the request with an error
+    algo_test()
+        .expect_write(create_frame(0, serialized_select_1))
+        .expect_read(
+            err_builder()
+                .seqnum(1)
+                .code(common_server_errc::er_bad_db_error)
+                .message("my_message")
+                .build_frame()
+        )
+        .check(fix, common_server_errc::er_bad_db_error, create_server_diag("my_message"));
+
+    // Verify
+    BOOST_TEST(fix.st.status == detail::connection_status::ready);
+}
+
+BOOST_AUTO_TEST_CASE(execute_error_read_resultset_head_keeps_status)
+{
+    // Setup
+    execute_fixture fix;
+
+    // Run the algo. The first resultset is read by start_execution.
+    // The second one is read by read_resultset_head, which fails
+    algo_test()
+        .expect_write(create_frame(0, serialized_select_1))
+        .expect_read(create_ok_frame(1, ok_builder().affected_rows(10u).more_results(true).build()))
+        .expect_read(
+            err_builder()
+                .seqnum(2)
+                .code(common_server_errc::er_bad_db_error)
+                .message("my_message")
+                .build_frame()
+        )
+        .check(fix, common_server_errc::er_bad_db_error, create_server_diag("my_message"));
+
+    // Verify
+    fix.proc.num_calls().reset(1).on_head_ok_packet(1).validate();
+    BOOST_TEST(fix.st.status == detail::connection_status::ready);
+}
+
+BOOST_AUTO_TEST_CASE(execute_error_read_some_rows_keeps_status)
+{
+    // Setup
+    execute_fixture fix;
+
+    // Run the algo. The server sends an error packet in place of the 2nd row
+    algo_test()
+        .expect_write(create_frame(0, serialized_select_1))
+        .expect_read(create_frame(1, {0x01}))  // OK, 1 column
+        .expect_read(create_coldef_frame(2, meta_builder().type(column_type::tinyint).build_coldef()))
+        .expect_read(create_text_row_message(3, 42))
+        .expect_read(
+            err_builder()
+                .seqnum(4)
+                .code(common_server_errc::er_bad_db_error)
+                .message("my_message")
+                .build_frame()
+        )
+        .check(fix, common_server_errc::er_bad_db_error, create_server_diag("my_message"));
+
+    // Verify
+    fix.proc.num_calls()
+        .reset(1)
+        .on_num_meta(1)
+        .on_meta(1)
+        .on_row_batch_start(2)
+        .on_row(1)
+        .on_row_batch_finish(1)
+        .validate();
+    BOOST_TEST(fix.st.status == detail::connection_status::ready);
 }
 
 // Connection status checked correctly
