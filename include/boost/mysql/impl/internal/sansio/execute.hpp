@@ -31,8 +31,8 @@ class read_execute_response_algo
     read_some_rows_algo read_some_rows_st_;
 
 public:
-    // We pass false because they are subordinate algos. This suppresses state checks.
-    // This is always a subordinate algo, so it never performs state checks.
+    // We pass false because they are subordinate algos. This suppresses status transitions.
+    // This is always a subordinate algo, so it never performs status checks.
     read_execute_response_algo(execution_processor* proc) noexcept
         : read_head_st_({proc}, false), read_some_rows_st_({proc, output_ref()}, false)
     {
@@ -83,10 +83,15 @@ class execute_algo
 
 public:
     // We pass false to the start execution algo's constructor because it's a subordinate algo.
-    // This disables state checks.
+    // This disables status transitions.
     execute_algo(execute_algo_params params) noexcept
         : start_execution_st_({params.req, params.proc}, false), read_response_st_(params.proc)
     {
+    }
+
+    static error_code check_status(const connection_state_data& st, const execute_algo_params&)
+    {
+        return st.check_status_ready();
     }
 
     next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
@@ -96,11 +101,6 @@ public:
         switch (resume_point_)
         {
         case 0:
-
-            // Check status
-            ec = st.check_status_ready();
-            if (ec)
-                return ec;
 
             // Send request and read the first response
             while (!(act = start_execution_st_.resume(st, diag, ec)).is_done())

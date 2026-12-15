@@ -70,6 +70,11 @@ class reset_connection_algo
 public:
     reset_connection_algo(reset_connection_algo_params) noexcept {}
 
+    static error_code check_status(const connection_state_data& st, const reset_connection_algo_params&)
+    {
+        return st.check_status_ready();
+    }
+
     next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
     {
         next_action act;

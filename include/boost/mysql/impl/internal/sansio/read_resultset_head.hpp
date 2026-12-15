@@ -83,6 +83,18 @@ public:
     {
     }
 
+    static error_code check_status(
+        const connection_state_data& st,
+        const read_resultset_head_algo_params& params
+    )
+    {
+        // If we're not reading head, resume() is a no-op (for compatibility, we don't error here).
+        // This has precedence over the connection status checks
+        if (!params.proc->is_reading_head())
+            return error_code();
+        return st.check_status_multi_function();
+    }
+
     void reset() { state_ = state_t{}; }
 
     execution_processor& processor() { return *proc_; }
@@ -96,14 +108,6 @@ public:
             // If we're not reading head, return (for compatibility, we don't error here).
             if (!proc_->is_reading_head())
                 return next_action();
-
-            // Check connection status. The check is only correct if we're the top-level algorithm
-            if (is_top_level_)
-            {
-                ec = st.check_status_multi_function();
-                if (ec)
-                    return ec;
-            }
 
             // Read the response
             BOOST_MYSQL_YIELD(state_.resume_point, 1, st.read(proc_->sequence_number()))

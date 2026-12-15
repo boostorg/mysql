@@ -142,13 +142,13 @@ public:
             return any_resumable_ref(nullptr, &fail_op_in_progress);
 
         // Before changing anything, run the algorithm's status check, if any
-        using algo_type = top_level_algo<get_algo_t<AlgoParams>>;
-        auto ec = algo_type::check_status(st_data_);
+        using algo_type = get_algo_t<AlgoParams>;
+        auto ec = algo_type::check_status(st_data_, params);
         if (ec)
             return fail(ec);
 
         // Emplace the algorithm
-        return any_resumable_ref(algo_.emplace<algo_type>(st_data_, diag, params));
+        return any_resumable_ref(algo_.emplace<top_level_algo<algo_type>>(st_data_, diag, params));
     }
 
     template <typename AlgoParams>

@@ -186,6 +186,11 @@ public:
     {
     }
 
+    static error_code check_status(const connection_state_data& st, const run_pipeline_algo_params&)
+    {
+        return st.check_status_ready();
+    }
+
     next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
     {
         next_action act;
@@ -200,11 +205,6 @@ public:
             // If the request is empty, don't do anything
             if (stages_.empty())
                 break;
-
-            // Check status
-            ec = st.check_status_ready();
-            if (ec)
-                return ec;
 
             // Write the request. use_ssl is attached by top_level_algo
             BOOST_MYSQL_YIELD(resume_point_, 1, next_action::write({request_buffer_, false}))

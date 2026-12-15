@@ -115,11 +115,16 @@ class start_execution_algo
     }
 
 public:
-    // We pass false to the read head algo's constructor because it's a subordinate algos.
-    // This suppresses state checks.
+    // We pass false to the read head algo's constructor because it's a subordinate algo.
+    // This suppresses status transitions.
     start_execution_algo(start_execution_algo_params params, bool is_top_level = true) noexcept
         : read_head_st_({params.proc}, false), req_(params.req), is_top_level_(is_top_level)
     {
+    }
+
+    static error_code check_status(const connection_state_data& st, const start_execution_algo_params&)
+    {
+        return st.check_status_ready();
     }
 
     next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
@@ -129,14 +134,6 @@ public:
         switch (resume_point_)
         {
         case 0:
-            // Check connection status. The check is only correct if we're the top-level algorithm
-            if (is_top_level_)
-            {
-                ec = st.check_status_ready();
-                if (ec)
-                    return ec;
-            }
-
             // Reset the processor
             processor().reset(get_encoding(req_.type), st.meta_mode);
 

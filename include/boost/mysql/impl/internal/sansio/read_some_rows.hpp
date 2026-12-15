@@ -108,6 +108,20 @@ public:
     {
     }
 
+    static error_code check_status(const connection_state_data& st, const execution_processor& proc)
+    {
+        // If we're not reading rows, resume() is a no-op (for compatibility, we don't error here).
+        // This has precedence over the connection status checks
+        if (!proc.is_reading_rows())
+            return error_code();
+        return st.check_status_multi_function();
+    }
+
+    static error_code check_status(const connection_state_data& st, const read_some_rows_algo_params& params)
+    {
+        return check_status(st, *params.proc);
+    }
+
     void reset() { state_ = state_t{}; }
 
     const execution_processor& processor() const { return *proc_; }
@@ -126,14 +140,6 @@ public:
             // If we are not reading rows, return (for compatibility, we don't error here)
             if (!processor().is_reading_rows())
                 return next_action();
-
-            // Check connection status. The check is only correct if we're the top-level algorithm
-            if (is_top_level_)
-            {
-                ec = st.check_status_multi_function();
-                if (ec)
-                    return ec;
-            }
 
             // Read at least one message. Keep parsing state, in case a previous message
             // was parsed partially

@@ -47,7 +47,10 @@ class close_statement_algo
 public:
     close_statement_algo(close_statement_algo_params params) noexcept : stmt_id_(params.stmt_id) {}
 
-    static error_code check_status(const connection_state_data& st) { return st.check_status_ready(); }
+    static error_code check_status(const connection_state_data& st, const close_statement_algo_params&)
+    {
+        return st.check_status_ready();
+    }
 
     next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
     {

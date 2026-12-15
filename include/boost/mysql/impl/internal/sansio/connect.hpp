@@ -36,7 +36,7 @@ public:
     {
     }
 
-    static error_code check_status(const connection_state_data&)
+    static error_code check_status(const connection_state_data&, const connect_algo_params&)
     {
         // Handshake and connect wipe out state, so no state checks are performed.
         return error_code();

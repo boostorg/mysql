@@ -100,6 +100,11 @@ public:
     {
     }
 
+    static error_code check_status(const connection_state_data& st, const set_character_set_algo_params&)
+    {
+        return st.check_status_ready();
+    }
+
     next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
     {
         next_action act;
@@ -109,11 +114,6 @@ public:
         switch (resume_point_)
         {
         case 0:
-
-            // Check status
-            ec = st.check_status_ready();
-            if (ec)
-                return ec;
 
             // Send the execution request
             BOOST_MYSQL_YIELD(resume_point_, 1, compose_request(st))

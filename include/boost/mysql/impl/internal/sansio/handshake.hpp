@@ -363,7 +363,6 @@ class handshake_algo
         switch (resume_point_)
         {
         case 0:
-            // Handshake wipes out state, so no state checks are performed.
             // Setup
             st.reset();
 
@@ -479,6 +478,12 @@ public:
           secure_channel_(params.secure_channel),
           server_default_charset_(params.server_default_charset)
     {
+    }
+
+    static error_code check_status(const connection_state_data&, const handshake_algo_params&)
+    {
+        // Handshake wipes out state, so no state checks are performed.
+        return error_code();
     }
 
     next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
