@@ -46,75 +46,54 @@ struct fixture : algo_fixture_base
     mock_execution_processor proc;
     detail::read_resultset_head_algo algo;
 
-    fixture(connection_status initial_status = connection_status::engaged_in_multi_function)
-        : algo({&proc})
+    fixture() : algo({&proc})
     {
-        st.status = initial_status;
+        st.status = connection_status::engaged_in_multi_function;
 
         // The initial request writing should have advanced this to 1 (or bigger)
         proc.sequence_number() = 1;
     }
 };
 
-constexpr struct
-{
-    const char* name;
-    connection_status initial_status;
-} top_level_test_cases[] = {
-    {"top_level", connection_status::engaged_in_multi_function},
-};
-
 BOOST_AUTO_TEST_CASE(success_meta)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the algo. The multi-function operation is still in-progress
-            algo_test()
-                .expect_read(create_frame(1, {0x01}))  // 1 metadata follows
-                .expect_read(create_coldef_frame(2, meta_builder().type(column_type::varchar).build_coldef()))
-                .check(fix);
+    // Run the algo. The multi-function operation is still in-progress
+    algo_test()
+        .expect_read(create_frame(1, {0x01}))  // 1 metadata follows
+        .expect_read(create_coldef_frame(2, meta_builder().type(column_type::varchar).build_coldef()))
+        .check(fix);
 
-            // Verify
-            fix.proc.num_calls().on_num_meta(1).on_meta(1).validate();
-            BOOST_TEST(fix.proc.is_reading_rows());
-            BOOST_TEST(fix.proc.sequence_number() == 3u);
-            BOOST_TEST(fix.proc.num_meta() == 1u);
-            check_meta(fix.proc.meta(), {std::make_pair(column_type::varchar, "mycol")});
-        }
-    }
+    // Verify
+    fix.proc.num_calls().on_num_meta(1).on_meta(1).validate();
+    BOOST_TEST(fix.proc.is_reading_rows());
+    BOOST_TEST(fix.proc.sequence_number() == 3u);
+    BOOST_TEST(fix.proc.num_meta() == 1u);
+    check_meta(fix.proc.meta(), {std::make_pair(column_type::varchar, "mycol")});
 }
 
 BOOST_AUTO_TEST_CASE(success_ok_packet)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the algo
-            algo_test()
-                .expect_read(create_ok_frame(1, ok_builder().affected_rows(42).info("abc").build()))
-                .will_set_status(
-                    // Multi-function operation finished. Status changes only if we're the top level algo
-                    connection_status::ready
-                )
-                .check(fix);
+    // Run the algo
+    algo_test()
+        .expect_read(create_ok_frame(1, ok_builder().affected_rows(42).info("abc").build()))
+        .will_set_status(
+            // Multi-function operation finished. Status changes only if we're the top level algo
+            connection_status::ready
+        )
+        .check(fix);
 
-            // Verify
-            fix.proc.num_calls().on_head_ok_packet(1).validate();
-            BOOST_TEST(fix.proc.meta().size() == 0u);
-            BOOST_TEST(fix.proc.is_complete());
-            BOOST_TEST(fix.proc.affected_rows() == 42u);
-            BOOST_TEST(fix.proc.info() == "abc");
-        }
-    }
+    // Verify
+    fix.proc.num_calls().on_head_ok_packet(1).validate();
+    BOOST_TEST(fix.proc.meta().size() == 0u);
+    BOOST_TEST(fix.proc.is_complete());
+    BOOST_TEST(fix.proc.affected_rows() == 42u);
+    BOOST_TEST(fix.proc.info() == "abc");
 }
 
 BOOST_AUTO_TEST_CASE(success_ok_packet_no_backslash_escapes)
@@ -162,29 +141,23 @@ BOOST_AUTO_TEST_CASE(success_rows_available)
 // Check that we don't attempt to read the next resultset even if it's available
 BOOST_AUTO_TEST_CASE(success_ok_packet_next_resultset)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the algo. The multi-function operation is still in progress
-            algo_test()
-                .expect_read(
-                    buffer_builder()
-                        .add(create_ok_frame(1, ok_builder().info("1st").more_results(true).build()))
-                        .add(create_ok_frame(2, ok_builder().info("2nd").build()))
-                        .build()
-                )
-                .check(fix);
+    // Run the algo. The multi-function operation is still in progress
+    algo_test()
+        .expect_read(
+            buffer_builder()
+                .add(create_ok_frame(1, ok_builder().info("1st").more_results(true).build()))
+                .add(create_ok_frame(2, ok_builder().info("2nd").build()))
+                .build()
+        )
+        .check(fix);
 
-            // Verify
-            fix.proc.num_calls().on_head_ok_packet(1).validate();
-            BOOST_TEST(fix.proc.is_reading_first_subseq());
-            BOOST_TEST(fix.proc.info() == "1st");
-        }
-    }
+    // Verify
+    fix.proc.num_calls().on_head_ok_packet(1).validate();
+    BOOST_TEST(fix.proc.is_reading_first_subseq());
+    BOOST_TEST(fix.proc.info() == "1st");
 }
 
 // If the execution state is not reading head, we do nothing.
@@ -262,109 +235,85 @@ BOOST_AUTO_TEST_CASE(error_network_error_top_level)
 // yields an error are handled uniformly, so it's enough with this test
 BOOST_AUTO_TEST_CASE(error_deserialize_execution_response)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the algo
-            algo_test()
-                .expect_read(
-                    err_builder()
-                        .seqnum(1)
-                        .code(common_server_errc::er_bad_db_error)
-                        .message("no_db")
-                        .build_frame()
-                )
-                .will_set_status(
-                    // errors end multi-function operations
-                    connection_status::ready
-                )
-                .check(fix, common_server_errc::er_bad_db_error, create_server_diag("no_db"));
-        }
-    }
+    // Run the algo
+    algo_test()
+        .expect_read(
+            err_builder()
+                .seqnum(1)
+                .code(common_server_errc::er_bad_db_error)
+                .message("no_db")
+                .build_frame()
+        )
+        .will_set_status(
+            // errors end multi-function operations
+            connection_status::ready
+        )
+        .check(fix, common_server_errc::er_bad_db_error, create_server_diag("no_db"));
 }
 
 BOOST_AUTO_TEST_CASE(error_deserialize_metadata)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the algo
-            algo_test()
-                .expect_read(create_frame(1, {0x01}))
-                .expect_read(create_frame(2, {0x08, 0x03}))  // bad coldef
-                .will_set_status(
-                    // errors end multi-function operations
-                    connection_status::ready
-                )
-                .check(fix, client_errc::incomplete_message);
-        }
-    }
+    // Run the algo
+    algo_test()
+        .expect_read(create_frame(1, {0x01}))
+        .expect_read(create_frame(2, {0x08, 0x03}))  // bad coldef
+        .will_set_status(
+            // errors end multi-function operations
+            connection_status::ready
+        )
+        .check(fix, client_errc::incomplete_message);
 }
 
 // The execution processor signals an error on head packet (e.g. meta mismatch)
 BOOST_AUTO_TEST_CASE(error_on_head_ok_packet)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
-            fix.proc.set_fail_count(
-                fail_count(0, client_errc::metadata_check_failed),
-                create_client_diag("some message")
-            );
+    // Setup
+    fixture fix;
+    fix.proc.set_fail_count(
+        fail_count(0, client_errc::metadata_check_failed),
+        create_client_diag("some message")
+    );
 
-            // Run the algo
-            algo_test()
-                .expect_read(create_ok_frame(1, ok_builder().affected_rows(42).info("abc").build()))
-                .will_set_status(
-                    // errors end multi-function operations
-                    connection_status::ready
-                )
-                .check(fix, client_errc::metadata_check_failed, create_client_diag("some message"));
+    // Run the algo
+    algo_test()
+        .expect_read(create_ok_frame(1, ok_builder().affected_rows(42).info("abc").build()))
+        .will_set_status(
+            // errors end multi-function operations
+            connection_status::ready
+        )
+        .check(fix, client_errc::metadata_check_failed, create_client_diag("some message"));
 
-            // Verify
-            fix.proc.num_calls().on_head_ok_packet(1).validate();
-        }
-    }
+    // Verify
+    fix.proc.num_calls().on_head_ok_packet(1).validate();
 }
 
 BOOST_AUTO_TEST_CASE(error_on_meta)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
-            fix.proc.set_fail_count(
-                fail_count(0, client_errc::metadata_check_failed),
-                create_client_diag("some message")
-            );
+    // Setup
+    fixture fix;
+    fix.proc.set_fail_count(
+        fail_count(0, client_errc::metadata_check_failed),
+        create_client_diag("some message")
+    );
 
-            // Run the algo
-            algo_test()
-                .expect_read(create_frame(1, {0x01}))
-                .expect_read(create_coldef_frame(2, meta_builder().type(column_type::varchar).build_coldef()))
-                .will_set_status(
-                    // errors end multi-function operations
-                    connection_status::ready
-                )
-                .check(fix, client_errc::metadata_check_failed, create_client_diag("some message"));
+    // Run the algo
+    algo_test()
+        .expect_read(create_frame(1, {0x01}))
+        .expect_read(create_coldef_frame(2, meta_builder().type(column_type::varchar).build_coldef()))
+        .will_set_status(
+            // errors end multi-function operations
+            connection_status::ready
+        )
+        .check(fix, client_errc::metadata_check_failed, create_client_diag("some message"));
 
-            // Verify
-            fix.proc.num_calls().on_num_meta(1).on_meta(1).validate();
-        }
-    }
+    // Verify
+    fix.proc.num_calls().on_num_meta(1).on_meta(1).validate();
 }
 
 // Connection status checked correctly

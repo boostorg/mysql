@@ -52,10 +52,9 @@ struct fixture : algo_fixture_base
 
     output_ref ref() noexcept { return output_ref(span<row1>(storage), 0); }
 
-    fixture(connection_status initial_status = connection_status::engaged_in_multi_function)
-        : algo({&proc, ref()})
+    fixture() : algo({&proc, ref()})
     {
-        st.status = initial_status;
+        st.status = connection_status::engaged_in_multi_function;
 
         // Prepare the processor, such that it's ready to read rows
         add_meta(
@@ -75,62 +74,42 @@ struct fixture : algo_fixture_base
     std::size_t result() const { return algo.result(st); }
 };
 
-constexpr struct
-{
-    const char* name;
-    connection_status initial_status;
-} top_level_test_cases[] = {
-    {"top_level", connection_status::engaged_in_multi_function},
-};
-
 BOOST_AUTO_TEST_CASE(eof)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the test
-            algo_test()
-                .expect_read(create_eof_frame(42, ok_builder().affected_rows(1).info("1st").build()))
-                .will_set_status(
-                    // EOF finish multi-function operations
-                    connection_status::ready
-                )
-                .check(fix);
+    // Run the test
+    algo_test()
+        .expect_read(create_eof_frame(42, ok_builder().affected_rows(1).info("1st").build()))
+        .will_set_status(
+            // EOF finish multi-function operations
+            connection_status::ready
+        )
+        .check(fix);
 
-            BOOST_TEST(fix.result() == 0u);  // num read rows
-            BOOST_TEST(fix.proc.is_complete());
-            BOOST_TEST(fix.proc.affected_rows() == 1u);
-            BOOST_TEST(fix.proc.info() == "1st");
-        }
-    }
+    BOOST_TEST(fix.result() == 0u);  // num read rows
+    BOOST_TEST(fix.proc.is_complete());
+    BOOST_TEST(fix.proc.affected_rows() == 1u);
+    BOOST_TEST(fix.proc.info() == "1st");
 }
 
 BOOST_AUTO_TEST_CASE(eof_more_results)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the test
-            algo_test()
-                .expect_read(
-                    create_eof_frame(42, ok_builder().affected_rows(1).info("1st").more_results(true).build())
-                )
-                .check(fix);
+    // Run the test
+    algo_test()
+        .expect_read(
+            create_eof_frame(42, ok_builder().affected_rows(1).info("1st").more_results(true).build())
+        )
+        .check(fix);
 
-            BOOST_TEST(fix.result() == 0u);  // num read rows
-            BOOST_TEST(fix.proc.is_reading_head());
-            BOOST_TEST(fix.proc.affected_rows() == 1u);
-            BOOST_TEST(fix.proc.info() == "1st");
-        }
-    }
+    BOOST_TEST(fix.result() == 0u);  // num read rows
+    BOOST_TEST(fix.proc.is_reading_head());
+    BOOST_TEST(fix.proc.affected_rows() == 1u);
+    BOOST_TEST(fix.proc.info() == "1st");
 }
 
 BOOST_AUTO_TEST_CASE(eof_no_backslash_escapes)
@@ -150,77 +129,65 @@ BOOST_AUTO_TEST_CASE(eof_no_backslash_escapes)
 
 BOOST_AUTO_TEST_CASE(batch_with_rows)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the algo. Single, long read that yields two rows
-            algo_test()
-                .expect_read(
-                    buffer_builder()
-                        .add(create_text_row_message(42, "abc"))
-                        .add(create_text_row_message(43, "von"))
-                        .build()
-                )
-                .check(fix);
+    // Run the algo. Single, long read that yields two rows
+    algo_test()
+        .expect_read(
+            buffer_builder()
+                .add(create_text_row_message(42, "abc"))
+                .add(create_text_row_message(43, "von"))
+                .build()
+        )
+        .check(fix);
 
-            // Validate
-            BOOST_TEST(fix.result() == 2u);  // num read rows
-            BOOST_TEST(fix.proc.is_reading_rows());
-            fix.validate_refs(2);
-            fix.proc.num_calls()
-                .on_num_meta(1)
-                .on_meta(1)
-                .on_row_batch_start(1)
-                .on_row(2)
-                .on_row_batch_finish(1)
-                .validate();
-        }
-    }
+    // Validate
+    BOOST_TEST(fix.result() == 2u);  // num read rows
+    BOOST_TEST(fix.proc.is_reading_rows());
+    fix.validate_refs(2);
+    fix.proc.num_calls()
+        .on_num_meta(1)
+        .on_meta(1)
+        .on_row_batch_start(1)
+        .on_row(2)
+        .on_row_batch_finish(1)
+        .validate();
 }
 
 BOOST_AUTO_TEST_CASE(batch_with_rows_eof)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the algo. Single, long read that yields rows and eof
-            algo_test()
-                .expect_read(
-                    buffer_builder()
-                        .add(create_text_row_message(42, "abc"))
-                        .add(create_text_row_message(43, "von"))
-                        .add(create_eof_frame(
-                            44,
-                            ok_builder().affected_rows(1).info("1st").more_results(true).build()
-                        ))
-                        .build()
-                )
-                .check(fix);
+    // Run the algo. Single, long read that yields rows and eof
+    algo_test()
+        .expect_read(
+            buffer_builder()
+                .add(create_text_row_message(42, "abc"))
+                .add(create_text_row_message(43, "von"))
+                .add(create_eof_frame(
+                    44,
+                    ok_builder().affected_rows(1).info("1st").more_results(true).build()
+                ))
+                .build()
+        )
+        .check(fix);
 
-            // Validate
-            BOOST_TEST(fix.result() == 2u);  // num read rows
-            BOOST_TEST_REQUIRE(fix.proc.is_reading_head());
-            BOOST_TEST(fix.proc.affected_rows() == 1u);
-            BOOST_TEST(fix.proc.info() == "1st");
-            fix.validate_refs(2);
-            fix.proc.num_calls()
-                .on_num_meta(1)
-                .on_meta(1)
-                .on_row_batch_start(1)
-                .on_row(2)
-                .on_row_ok_packet(1)
-                .on_row_batch_finish(1)
-                .validate();
-        }
-    }
+    // Validate
+    BOOST_TEST(fix.result() == 2u);  // num read rows
+    BOOST_TEST_REQUIRE(fix.proc.is_reading_head());
+    BOOST_TEST(fix.proc.affected_rows() == 1u);
+    BOOST_TEST(fix.proc.info() == "1st");
+    fix.validate_refs(2);
+    fix.proc.num_calls()
+        .on_num_meta(1)
+        .on_meta(1)
+        .on_row_batch_start(1)
+        .on_row(2)
+        .on_row_ok_packet(1)
+        .on_row_batch_finish(1)
+        .validate();
 }
 
 // Regression check: don't attempt to continue reading after the 1st EOF for multi-result
@@ -373,139 +340,109 @@ BOOST_AUTO_TEST_CASE(state_reading_head)
 
 BOOST_AUTO_TEST_CASE(error_network_error)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the test
-            algo_test()
-                .expect_read(asio::error::network_reset)
-                .will_set_status(
-                    // Errors finish multi-function ops
-                    connection_status::ready
-                )
-                .check(fix, asio::error::network_reset);
-        }
-    }
+    // Run the test
+    algo_test()
+        .expect_read(asio::error::network_reset)
+        .will_set_status(
+            // Errors finish multi-function ops
+            connection_status::ready
+        )
+        .check(fix, asio::error::network_reset);
 }
 
 BOOST_AUTO_TEST_CASE(error_seqnum_mismatch_successive_messages)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the algo
-            algo_test()
-                .expect_read(
-                    buffer_builder()
-                        .add(create_text_row_message(42, "abc"))
-                        .add(create_text_row_message(45, "von"))  // seqnum mismatch here
-                        .build()
-                )
-                .will_set_status(
-                    // Errors finish multi-function ops
-                    connection_status::ready
-                )
-                .check(fix, client_errc::sequence_number_mismatch);
-        }
-    }
+    // Run the algo
+    algo_test()
+        .expect_read(
+            buffer_builder()
+                .add(create_text_row_message(42, "abc"))
+                .add(create_text_row_message(45, "von"))  // seqnum mismatch here
+                .build()
+        )
+        .will_set_status(
+            // Errors finish multi-function ops
+            connection_status::ready
+        )
+        .check(fix, client_errc::sequence_number_mismatch);
 }
 
 BOOST_AUTO_TEST_CASE(error_on_row)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Mock a failure
-            fix.proc.set_fail_count(fail_count(0, client_errc::static_row_parsing_error));
+    // Mock a failure
+    fix.proc.set_fail_count(fail_count(0, client_errc::static_row_parsing_error));
 
-            // Run the algo
-            algo_test()
-                .expect_read(create_text_row_message(42, 10))
-                .will_set_status(
-                    // Errors finish multi-function ops
-                    connection_status::ready
-                )
-                .check(fix, client_errc::static_row_parsing_error);
+    // Run the algo
+    algo_test()
+        .expect_read(create_text_row_message(42, 10))
+        .will_set_status(
+            // Errors finish multi-function ops
+            connection_status::ready
+        )
+        .check(fix, client_errc::static_row_parsing_error);
 
-            // Validate
-            fix.proc.num_calls().on_num_meta(1).on_meta(1).on_row(1).on_row_batch_start(1).validate();
-        }
-    }
+    // Validate
+    fix.proc.num_calls().on_num_meta(1).on_meta(1).on_row(1).on_row_batch_start(1).validate();
 }
 
 BOOST_AUTO_TEST_CASE(error_on_row_ok_packet)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Mock a failure
-            fix.proc.set_fail_count(fail_count(0, client_errc::num_resultsets_mismatch));
+    // Mock a failure
+    fix.proc.set_fail_count(fail_count(0, client_errc::num_resultsets_mismatch));
 
-            // Run the algo
-            algo_test()
-                .expect_read(create_eof_frame(42, ok_builder().build()))
-                .will_set_status(
-                    // Errors finish multi-function ops
-                    connection_status::ready
-                )
-                .check(fix, client_errc::num_resultsets_mismatch);
+    // Run the algo
+    algo_test()
+        .expect_read(create_eof_frame(42, ok_builder().build()))
+        .will_set_status(
+            // Errors finish multi-function ops
+            connection_status::ready
+        )
+        .check(fix, client_errc::num_resultsets_mismatch);
 
-            // Validate
-            fix.proc.num_calls()
-                .on_num_meta(1)
-                .on_meta(1)
-                .on_row_ok_packet(1)
-                .on_row_batch_start(1)
-                .validate();
-        }
-    }
+    // Validate
+    fix.proc.num_calls()
+        .on_num_meta(1)
+        .on_meta(1)
+        .on_row_ok_packet(1)
+        .on_row_batch_start(1)
+        .validate();
 }
 
 // deserialize_row_message covers cases like getting an error packet, deserialization errors, etc.
 BOOST_AUTO_TEST_CASE(error_deserialize_row_message)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the algo
-            algo_test()
-                .expect_read(
-                    err_builder()
-                        .seqnum(42)
-                        .code(common_server_errc::er_alter_info)
-                        .message("abc")
-                        .build_frame()
-                )
-                .will_set_status(
-                    // Errors finish multi-function ops
-                    connection_status::ready
-                )
-                .check(fix, common_server_errc::er_alter_info, create_server_diag("abc"));
+    // Run the algo
+    algo_test()
+        .expect_read(
+            err_builder()
+                .seqnum(42)
+                .code(common_server_errc::er_alter_info)
+                .message("abc")
+                .build_frame()
+        )
+        .will_set_status(
+            // Errors finish multi-function ops
+            connection_status::ready
+        )
+        .check(fix, common_server_errc::er_alter_info, create_server_diag("abc"));
 
-            // Validate
-            fix.proc.num_calls().on_num_meta(1).on_meta(1).on_row_batch_start(1).validate();
-        }
-    }
+    // Validate
+    fix.proc.num_calls().on_num_meta(1).on_meta(1).on_row_batch_start(1).validate();
 }
 
 // Connection status checked correctly
