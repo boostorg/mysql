@@ -63,7 +63,6 @@ class start_execution_algo
     int resume_point_{0};
     read_resultset_head_algo read_head_st_;
     any_execution_request req_;
-    bool is_top_level_;
 
     std::uint8_t& seqnum() { return processor().sequence_number(); }
     execution_processor& processor() { return read_head_st_.processor(); }
@@ -115,10 +114,8 @@ class start_execution_algo
     }
 
 public:
-    // We pass false to the read head algo's constructor because it's a subordinate algo.
-    // This suppresses status transitions.
-    start_execution_algo(start_execution_algo_params params, bool is_top_level = true) noexcept
-        : read_head_st_({params.proc}, false), req_(params.req), is_top_level_(is_top_level)
+    start_execution_algo(start_execution_algo_params params) noexcept
+        : read_head_st_({params.proc}), req_(params.req)
     {
     }
 
@@ -142,11 +139,9 @@ public:
             if (ec)
                 return ec;
 
-            // If the request was sent successfully, and we're the top-level algorithm,
-            // we're now running a multi-function operation. The status flag is cleared
-            // by the other algorithms on error or when an OK packet is received
-            if (is_top_level_)
-                st.status = connection_status::engaged_in_multi_function;
+            // If the request was sent successfully, we're now running a multi-function operation.
+            // The status flag is cleared by the other algorithms on error or when an OK packet is received
+            st.status = connection_status::engaged_in_multi_function;
 
             // Read the first resultset's head and return its result
             while (!(act = read_head_st_.resume(st, diag, ec)).is_done())
@@ -155,13 +150,12 @@ public:
             // If there was an error, we're no longer running a multi-function operation
             if (act.error())
             {
-                if (is_top_level_)
-                    st.status = connection_status::ready;
+                st.status = connection_status::ready;
                 return act;
             }
 
             // If we received the final OK packet, we're no longer running a multi-function operation
-            if (processor().is_complete() && is_top_level_)
+            if (processor().is_complete())
                 st.status = connection_status::ready;
         }
 

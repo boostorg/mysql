@@ -30,7 +30,6 @@ class read_some_rows_algo
 {
     execution_processor* proc_;
     output_ref output_;
-    bool is_top_level_;
 
     struct state_t
     {
@@ -94,17 +93,9 @@ class read_some_rows_algo
         return {error_code(), read_rows};
     }
 
-    // Status changes are only performed if we're the top-level algorithm.
-    // After an error, multi-function operations are considered finished
-    void maybe_set_status_ready(connection_state_data& st) const
-    {
-        if (is_top_level_)
-            st.status = connection_status::ready;
-    }
-
 public:
-    read_some_rows_algo(read_some_rows_algo_params params, bool is_top_level = true) noexcept
-        : proc_(params.proc), output_(params.output), is_top_level_(is_top_level)
+    read_some_rows_algo(read_some_rows_algo_params params) noexcept
+        : proc_(params.proc), output_(params.output)
     {
     }
 
@@ -147,7 +138,7 @@ public:
             if (ec)
             {
                 // If there was an error reading the message, we're no longer in a multi-function operation
-                maybe_set_status_ready(st);
+                st.status = connection_status::ready;
                 return ec;
             }
 
@@ -156,12 +147,12 @@ public:
             if (ec)
             {
                 // If there was an error parsing the message, we're no longer in a multi-function operation
-                maybe_set_status_ready(st);
+                st.status = connection_status::ready;
                 return ec;
             }
 
             // If we received the final OK packet, we're no longer in a multi-function operation
-            if (proc_->is_complete() && is_top_level_)
+            if (proc_->is_complete())
                 st.status = connection_status::ready;
         }
 

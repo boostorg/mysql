@@ -52,11 +52,8 @@ struct fixture : algo_fixture_base
 
     output_ref ref() noexcept { return output_ref(span<row1>(storage), 0); }
 
-    fixture(
-        bool is_top_level = true,
-        connection_status initial_status = connection_status::engaged_in_multi_function
-    )
-        : algo({&proc, ref()}, is_top_level)
+    fixture(connection_status initial_status = connection_status::engaged_in_multi_function)
+        : algo({&proc, ref()})
     {
         st.status = initial_status;
 
@@ -78,17 +75,12 @@ struct fixture : algo_fixture_base
     std::size_t result() const { return algo.result(st); }
 };
 
-// Test cases to verify is_top_level = true and false.
-// With is_top_level = false, status transitions are not performed.
-// Using connection_status::not_connected in this case helps verify that no transition is performed.
 constexpr struct
 {
     const char* name;
-    bool is_top_level;
     connection_status initial_status;
 } top_level_test_cases[] = {
-    {"top_level",   true,  connection_status::engaged_in_multi_function},
-    {"subordinate", false, connection_status::not_connected            },
+    {"top_level", connection_status::engaged_in_multi_function},
 };
 
 BOOST_AUTO_TEST_CASE(eof)
@@ -98,14 +90,14 @@ BOOST_AUTO_TEST_CASE(eof)
         BOOST_TEST_CONTEXT(tc.name)
         {
             // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+            fixture fix(tc.initial_status);
 
             // Run the test
             algo_test()
                 .expect_read(create_eof_frame(42, ok_builder().affected_rows(1).info("1st").build()))
                 .will_set_status(
-                    // EOF finish multi-function operations. Transition only performed if is_top_level = true
-                    tc.is_top_level ? connection_status::ready : fix.st.status
+                    // EOF finish multi-function operations
+                    connection_status::ready
                 )
                 .check(fix);
 
@@ -124,7 +116,7 @@ BOOST_AUTO_TEST_CASE(eof_more_results)
         BOOST_TEST_CONTEXT(tc.name)
         {
             // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+            fixture fix(tc.initial_status);
 
             // Run the test
             algo_test()
@@ -163,7 +155,7 @@ BOOST_AUTO_TEST_CASE(batch_with_rows)
         BOOST_TEST_CONTEXT(tc.name)
         {
             // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+            fixture fix(tc.initial_status);
 
             // Run the algo. Single, long read that yields two rows
             algo_test()
@@ -197,7 +189,7 @@ BOOST_AUTO_TEST_CASE(batch_with_rows_eof)
         BOOST_TEST_CONTEXT(tc.name)
         {
             // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+            fixture fix(tc.initial_status);
 
             // Run the algo. Single, long read that yields rows and eof
             algo_test()
@@ -386,14 +378,14 @@ BOOST_AUTO_TEST_CASE(error_network_error)
         BOOST_TEST_CONTEXT(tc.name)
         {
             // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+            fixture fix(tc.initial_status);
 
             // Run the test
             algo_test()
                 .expect_read(asio::error::network_reset)
                 .will_set_status(
-                    // Errors finish multi-function ops. Transition only performed if is_top_level = true
-                    tc.is_top_level ? connection_status::ready : fix.st.status
+                    // Errors finish multi-function ops
+                    connection_status::ready
                 )
                 .check(fix, asio::error::network_reset);
         }
@@ -407,7 +399,7 @@ BOOST_AUTO_TEST_CASE(error_seqnum_mismatch_successive_messages)
         BOOST_TEST_CONTEXT(tc.name)
         {
             // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+            fixture fix(tc.initial_status);
 
             // Run the algo
             algo_test()
@@ -418,8 +410,8 @@ BOOST_AUTO_TEST_CASE(error_seqnum_mismatch_successive_messages)
                         .build()
                 )
                 .will_set_status(
-                    // Errors finish multi-function ops. Transition only performed if is_top_level = true
-                    tc.is_top_level ? connection_status::ready : fix.st.status
+                    // Errors finish multi-function ops
+                    connection_status::ready
                 )
                 .check(fix, client_errc::sequence_number_mismatch);
         }
@@ -433,7 +425,7 @@ BOOST_AUTO_TEST_CASE(error_on_row)
         BOOST_TEST_CONTEXT(tc.name)
         {
             // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+            fixture fix(tc.initial_status);
 
             // Mock a failure
             fix.proc.set_fail_count(fail_count(0, client_errc::static_row_parsing_error));
@@ -442,8 +434,8 @@ BOOST_AUTO_TEST_CASE(error_on_row)
             algo_test()
                 .expect_read(create_text_row_message(42, 10))
                 .will_set_status(
-                    // Errors finish multi-function ops. Transition only performed if is_top_level = true
-                    tc.is_top_level ? connection_status::ready : fix.st.status
+                    // Errors finish multi-function ops
+                    connection_status::ready
                 )
                 .check(fix, client_errc::static_row_parsing_error);
 
@@ -460,7 +452,7 @@ BOOST_AUTO_TEST_CASE(error_on_row_ok_packet)
         BOOST_TEST_CONTEXT(tc.name)
         {
             // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+            fixture fix(tc.initial_status);
 
             // Mock a failure
             fix.proc.set_fail_count(fail_count(0, client_errc::num_resultsets_mismatch));
@@ -469,8 +461,8 @@ BOOST_AUTO_TEST_CASE(error_on_row_ok_packet)
             algo_test()
                 .expect_read(create_eof_frame(42, ok_builder().build()))
                 .will_set_status(
-                    // Errors finish multi-function ops. Transition only performed if is_top_level = true
-                    tc.is_top_level ? connection_status::ready : fix.st.status
+                    // Errors finish multi-function ops
+                    connection_status::ready
                 )
                 .check(fix, client_errc::num_resultsets_mismatch);
 
@@ -493,7 +485,7 @@ BOOST_AUTO_TEST_CASE(error_deserialize_row_message)
         BOOST_TEST_CONTEXT(tc.name)
         {
             // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+            fixture fix(tc.initial_status);
 
             // Run the algo
             algo_test()
@@ -505,8 +497,8 @@ BOOST_AUTO_TEST_CASE(error_deserialize_row_message)
                         .build_frame()
                 )
                 .will_set_status(
-                    // Errors finish multi-function ops. Transition only performed if is_top_level = true
-                    tc.is_top_level ? connection_status::ready : fix.st.status
+                    // Errors finish multi-function ops
+                    connection_status::ready
                 )
                 .check(fix, common_server_errc::er_alter_info, create_server_diag("abc"));
 
@@ -564,7 +556,7 @@ BOOST_AUTO_TEST_CASE(check_status_not_reading_rows)
 BOOST_AUTO_TEST_CASE(reset)
 {
     // Setup
-    fixture fix(false);
+    fixture fix;
 
     // Run the algo. Read a row
     algo_test().expect_read(create_text_row_message(42, "abc")).check(fix);
@@ -585,7 +577,10 @@ BOOST_AUTO_TEST_CASE(reset)
     fix.algo.reset();
 
     // Run the algo again. Read an OK packet
-    algo_test().expect_read(create_eof_frame(43, ok_builder().build())).check(fix);
+    algo_test()
+        .expect_read(create_eof_frame(43, ok_builder().build()))
+        .will_set_status(connection_status::ready)  // the final OK packet ends the multi-function operation
+        .check(fix);
 
     // Check
     BOOST_TEST(fix.result() == 0u);  // num read rows

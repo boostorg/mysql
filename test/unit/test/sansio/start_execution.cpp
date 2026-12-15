@@ -63,24 +63,19 @@ struct fixture : algo_fixture_base
     {
     }
 
-    fixture(bool is_top_level, connection_status initial_status)
-        : algo({any_execution_request("SELECT 1"), &proc}, is_top_level)
+    fixture(connection_status initial_status)
+        : algo({any_execution_request("SELECT 1"), &proc})
     {
         st.status = initial_status;
     }
 };
 
-// Test cases to verify is_top_level = true and false.
-// With is_top_level = false, status transitions are not performed.
-// Using connection_status::not_connected in this case helps verify that no transition is performed.
 constexpr struct
 {
     const char* name;
-    bool is_top_level;
     connection_status initial_status;
 } top_level_test_cases[] = {
-    {"top_level",   true,  connection_status::ready        },
-    {"subordinate", false, connection_status::not_connected},
+    {"top_level", connection_status::ready},
 };
 
 //
@@ -93,7 +88,7 @@ BOOST_AUTO_TEST_CASE(success_rows)
         BOOST_TEST_CONTEXT(tc.name)
         {
             // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+            fixture fix(tc.initial_status);
 
             // Run the algo
             algo_test()
@@ -101,8 +96,8 @@ BOOST_AUTO_TEST_CASE(success_rows)
                 .expect_read(create_frame(1, {0x01}))
                 .expect_read(create_coldef_frame(2, meta_builder().type(column_type::varchar).build_coldef()))
                 .will_set_status(
-                    // Initiates a multi-function op. Transition performed only if is_top_level = true
-                    tc.is_top_level ? connection_status::engaged_in_multi_function : fix.st.status
+                    // Initiates a multi-function op
+                    connection_status::engaged_in_multi_function
                 )
                 .check(fix);
 
@@ -120,7 +115,7 @@ BOOST_AUTO_TEST_CASE(success_eof)
         BOOST_TEST_CONTEXT(tc.name)
         {
             // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+            fixture fix(tc.initial_status);
 
             // Run the algo. No state transition happens here in either case
             // (the multi-function operation started and finished here)
@@ -142,7 +137,7 @@ BOOST_AUTO_TEST_CASE(error_network_write_request)
         BOOST_TEST_CONTEXT(tc.name)
         {
             // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+            fixture fix(tc.initial_status);
 
             // Run the algo. If writing the request failed, the multi-function operation
             // isn't really started
@@ -160,10 +155,9 @@ BOOST_AUTO_TEST_CASE(error_read_resultset_head)
         BOOST_TEST_CONTEXT(tc.name)
         {
             // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+            fixture fix(tc.initial_status);
 
-            // Run the algo. If is_top_level = false, no transition occurs.
-            // Otherwise, the operation is started and finished straight away
+            // Run the algo. The operation is started and finished straight away
             algo_test()
                 .expect_write(create_query_frame(0, "SELECT 1"))
                 .expect_read(err_builder()

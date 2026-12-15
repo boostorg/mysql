@@ -62,26 +62,14 @@ inline error_code process_field_definition(
 class read_resultset_head_algo
 {
     execution_processor* proc_;
-    bool is_top_level_;
 
     struct state_t
     {
         int resume_point{0};
     } state_;
 
-    // Status changes are only performed if we're the top-level algorithm.
-    // After an error, multi-function operations are considered finished
-    void maybe_set_status_ready(connection_state_data& st) const
-    {
-        if (is_top_level_)
-            st.status = connection_status::ready;
-    }
-
 public:
-    read_resultset_head_algo(read_resultset_head_algo_params params, bool is_top_level = true) noexcept
-        : proc_(params.proc), is_top_level_(is_top_level)
-    {
-    }
+    read_resultset_head_algo(read_resultset_head_algo_params params) noexcept : proc_(params.proc) {}
 
     static error_code check_status(
         const connection_state_data& st,
@@ -113,7 +101,7 @@ public:
             BOOST_MYSQL_YIELD(state_.resume_point, 1, st.read(proc_->sequence_number()))
             if (ec)
             {
-                maybe_set_status_ready(st);
+                st.status = connection_status::ready;
                 return ec;
             }
 
@@ -122,7 +110,7 @@ public:
             ec = process_execution_response(st, *proc_, st.reader.message(), diag);
             if (ec)
             {
-                maybe_set_status_ready(st);
+                st.status = connection_status::ready;
                 return ec;
             }
 
@@ -133,7 +121,7 @@ public:
                 BOOST_MYSQL_YIELD(state_.resume_point, 2, st.read(proc_->sequence_number()))
                 if (ec)
                 {
-                    maybe_set_status_ready(st);
+                    st.status = connection_status::ready;
                     return ec;
                 }
 
@@ -141,7 +129,7 @@ public:
                 ec = process_field_definition(*proc_, st.reader.message(), diag);
                 if (ec)
                 {
-                    maybe_set_status_ready(st);
+                    st.status = connection_status::ready;
                     return ec;
                 }
             }
@@ -149,7 +137,7 @@ public:
             // No EOF packet is expected here, as we require deprecate EOF capabilities
 
             // If the received the final OK packet, we're no longer running a multi-function op
-            if (proc_->is_complete() && is_top_level_)
+            if (proc_->is_complete())
                 st.status = connection_status::ready;
         }
 
