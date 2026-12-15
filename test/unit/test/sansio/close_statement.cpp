@@ -18,6 +18,7 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <cstddef>
 #include <cstdint>
 
 #include "test_common/buffer_concat.hpp"
@@ -47,6 +48,8 @@ static std::vector<std::uint8_t> expected_request()
 struct fixture : algo_fixture_base
 {
     close_statement_algo algo{close_statement_algo_params{3u}};
+
+    fixture(std::size_t max_bufsize = default_max_buffsize) : algo_fixture_base(max_bufsize) {}
 };
 
 BOOST_AUTO_TEST_CASE(success)
@@ -100,6 +103,25 @@ BOOST_AUTO_TEST_CASE(error_response)
                 .build_frame()
         )  // Error response
         .check(fix, common_server_errc::er_bad_db_error, create_server_diag("my_message"));
+}
+
+// Serialization errors
+BOOST_AUTO_TEST_CASE(error_max_buffer_size_close_statement)
+{
+    // Setup. The close statement message doesn't fit
+    fixture fix(8u);
+
+    // Run the algo
+    algo_test().check(fix, client_errc::max_buffer_size_exceeded);
+}
+
+BOOST_AUTO_TEST_CASE(error_max_buffer_size_ping)
+{
+    // Setup. The close statement message fits, but the ping doesn't
+    fixture fix(13u);
+
+    // Run the algo
+    algo_test().check(fix, client_errc::max_buffer_size_exceeded);
 }
 
 // Connection status checked correctly
