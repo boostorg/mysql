@@ -14,7 +14,6 @@
 
 #include <boost/mysql/impl/internal/sansio/close_statement.hpp>
 #include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
-#include <boost/mysql/impl/internal/sansio/run_pipeline.hpp>
 
 #include <boost/test/unit_test.hpp>
 
@@ -35,8 +34,6 @@ using namespace boost::mysql;
 using detail::close_statement_algo;
 using detail::close_statement_algo_params;
 
-// setup_close_statement_pipeline: running a pipeline with these parameters
-// has the intended effect
 BOOST_AUTO_TEST_SUITE(test_close_statement)
 
 // A close_statement request pipelined with a ping (frame headers included)
