@@ -8,6 +8,7 @@
 #include <boost/mysql/character_set.hpp>
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/common_server_errc.hpp>
+#include <boost/mysql/execution_state.hpp>
 #include <boost/mysql/pipeline.hpp>
 
 #include <boost/test/unit_test.hpp>
@@ -112,6 +113,28 @@ BOOST_FIXTURE_TEST_CASE(errors, any_connection_fixture)
     BOOST_TEST(res[4].error() == common_server_errc::er_unknown_character_set);
     BOOST_TEST(res[4].diag() == create_server_diag("Unknown character set: 'bad_charset'"));
     BOOST_TEST(res[5].as_results().rows() == makerows(1, "abc"), per_element());
+}
+
+// If the connection status check fails, the response is still set up
+BOOST_FIXTURE_TEST_CASE(status_check_error, any_connection_fixture)
+{
+    // Setup
+    connect();
+    pipeline_request req;
+    std::vector<stage_response> res;
+    req.add_execute("SELECT 1").add_reset_connection();
+
+    // Start a multi-function operation
+    execution_state st;
+    conn.async_start_execution("SELECT * FROM empty_table", st, as_netresult).validate_no_error();
+    BOOST_TEST_REQUIRE(st.should_read_rows());
+
+    // Run the pipeline. It fails, but the response has as many items as stages
+    conn.async_run_pipeline(req, res, as_netresult).validate_error(client_errc::engaged_in_multi_function);
+    BOOST_TEST_REQUIRE(res.size() == 2u);
+    BOOST_TEST(res[0].has_results());
+    BOOST_TEST(res[1].error() == error_code());
+    BOOST_TEST(res[1].diag() == diagnostics());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
