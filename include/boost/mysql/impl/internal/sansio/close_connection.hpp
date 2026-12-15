@@ -9,6 +9,7 @@
 #define BOOST_MYSQL_IMPL_INTERNAL_SANSIO_CLOSE_CONNECTION_HPP
 
 #include <boost/mysql/diagnostics.hpp>
+#include <boost/mysql/error_code.hpp>
 
 #include <boost/mysql/detail/algo_params.hpp>
 #include <boost/mysql/detail/next_action.hpp>
@@ -29,6 +30,8 @@ class close_connection_algo
 
 public:
     close_connection_algo(close_connection_algo_params) noexcept {}
+
+    static error_code check_status(const connection_state_data&) { return error_code(); }
 
     next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
     {

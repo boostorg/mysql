@@ -141,8 +141,13 @@ public:
         if (st_data_.op_in_progress)
             return any_resumable_ref(nullptr, &fail_op_in_progress);
 
-        // Emplace the algorithm
+        // Before changing anything, run the algorithm's status check, if any
         using algo_type = top_level_algo<get_algo_t<AlgoParams>>;
+        auto ec = algo_type::check_status(st_data_);
+        if (ec)
+            return fail(ec);
+
+        // Emplace the algorithm
         return any_resumable_ref(algo_.emplace<algo_type>(st_data_, diag, params));
     }
 
