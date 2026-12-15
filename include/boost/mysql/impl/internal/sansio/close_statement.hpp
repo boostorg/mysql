@@ -9,40 +9,66 @@
 #define BOOST_MYSQL_IMPL_INTERNAL_SANSIO_CLOSE_STATEMENT_HPP
 
 #include <boost/mysql/detail/algo_params.hpp>
+#include <boost/mysql/detail/next_action.hpp>
 #include <boost/mysql/detail/pipeline.hpp>
 
 #include <boost/mysql/impl/internal/protocol/serialization.hpp>
 #include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
+#include <boost/mysql/impl/internal/sansio/ping.hpp>
 
 #include <boost/config.hpp>
-#include <boost/system/result.hpp>
+
+#include <cstdint>
 
 namespace boost {
 namespace mysql {
 namespace detail {
 
-inline system::result<run_pipeline_algo_params> setup_close_statement_pipeline(
-    connection_state_data& st,
-    close_statement_algo_params params
-)
+class close_statement_algo
 {
-    // Pipeline a ping with the close statement, to avoid delays on old connections
-    // that don't set tcp_nodelay.
-    write_adaptor writer(st.create_write_adaptor());
-    auto res1 = serialize_top_level(close_stmt_command{params.stmt_id}, writer);
-    if (BOOST_UNLIKELY(res1.err.failed()))
-        return res1.err;
-    auto res2 = serialize_top_level(ping_command{}, writer);
-    if (BOOST_UNLIKELY(res2.err.failed()))
-        return res2.err;
-    st.shared_pipeline_stages = {
+    int resume_point_{0};
+    std::uint32_t stmt_id_;
+    read_ping_response_algo read_response_{0u};
+
+    next_action serialize_request(connection_state_data& st)
+    {
+        // Pipeline a ping with the close statement, to avoid delays on old connections
+        // that don't set tcp_nodelay.
+        auto writer = st.create_write_adaptor();
+        auto res1 = serialize_top_level(close_stmt_command{stmt_id_}, writer);
+        if (BOOST_UNLIKELY(res1.err.failed()))
+            return res1.err;
+        auto res2 = serialize_top_level(ping_command{}, writer);
+        if (BOOST_UNLIKELY(res2.err.failed()))
+            return res2.err;
+        return next_action::write({writer, false});
+    }
+
+public:
+    close_statement_algo(close_statement_algo_params params) noexcept : stmt_id_(params.stmt_id) {}
+
+    next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
+    {
+        next_action act;
+
+        switch (resume_point_)
         {
-         {pipeline_stage_kind::close_statement, res1.seqnum, {}},
-         {pipeline_stage_kind::ping, res2.seqnum, {}},
-         }
-    };
-    return run_pipeline_algo_params{writer, st.shared_pipeline_stages, nullptr};
-}
+        case 0:
+            // Write the request
+            BOOST_MYSQL_YIELD(resume_point_, 1, serialize_request(st))
+            if (ec)
+                return ec;
+
+            // Read the ping's response
+            while (!(act = read_response_.resume(st, diag, ec)).is_done())
+                BOOST_MYSQL_YIELD(resume_point_, 2, act)
+
+            // Done
+        }
+
+        return act;
+    }
+};
 
 }  // namespace detail
 }  // namespace mysql

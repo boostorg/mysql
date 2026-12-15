@@ -17,7 +17,6 @@
 #include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 
 #include <boost/config.hpp>
-#include <boost/system/result.hpp>
 
 namespace boost {
 namespace mysql {
@@ -30,6 +29,8 @@ class read_ping_response_algo
 
 public:
     read_ping_response_algo(std::uint8_t seqnum) noexcept : seqnum_(seqnum) {}
+
+    std::uint8_t& sequence_number() { return seqnum_; }
 
     next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
     {
@@ -50,20 +51,34 @@ public:
     }
 };
 
-inline system::result<run_pipeline_algo_params> setup_ping_pipeline(connection_state_data& st)
+class ping_algo
 {
-    // The ping request is fixed size and small. No buffer limit is enforced on it.
-    write_adaptor writer(st.create_write_adaptor());
-    auto res = serialize_top_level(ping_command{}, writer);
-    if (BOOST_UNLIKELY(res.err.failed()))
-        return res.err;
-    st.shared_pipeline_stages[0] = {pipeline_stage_kind::ping, res.seqnum, {}};
-    return run_pipeline_algo_params{
-        writer,
-        {st.shared_pipeline_stages.data(), 1},
-        nullptr
-    };
-}
+    int resume_point_{};
+    read_ping_response_algo read_response_{0u};
+
+public:
+    ping_algo(ping_algo_params) noexcept {}
+
+    next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
+    {
+        next_action act;
+
+        switch (resume_point_)
+        {
+        case 0:
+            // Write the ping
+            BOOST_MYSQL_YIELD(resume_point_, 1, st.write(ping_command{}, read_response_.sequence_number()))
+            if (ec)
+                return ec;
+
+            // Read the response
+            while (!(act = read_response_.resume(st, diag, ec)).is_done())
+                BOOST_MYSQL_YIELD(resume_point_, 2, act)
+        }
+
+        return act;
+    }
+};
 
 }  // namespace detail
 }  // namespace mysql

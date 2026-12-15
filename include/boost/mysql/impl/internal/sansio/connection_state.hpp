@@ -57,6 +57,9 @@ template <> struct get_algo<read_some_rows_algo_params> { using type = read_some
 template <> struct get_algo<read_some_rows_dynamic_algo_params> { using type = read_some_rows_dynamic_algo; };
 template <> struct get_algo<prepare_statement_algo_params> { using type = prepare_statement_algo; };
 template <> struct get_algo<set_character_set_algo_params> { using type = set_character_set_algo; };
+template <> struct get_algo<close_statement_algo_params> { using type = close_statement_algo; };
+template <> struct get_algo<ping_algo_params> { using type = ping_algo; };
+template <> struct get_algo<reset_connection_algo_params> { using type = reset_connection_algo; };
 template <> struct get_algo<quit_connection_algo_params> { using type = quit_connection_algo; };
 template <> struct get_algo<close_connection_algo_params> { using type = close_connection_algo; };
 template <> struct get_algo<run_pipeline_algo_params> { using type = run_pipeline_algo; };
@@ -79,6 +82,9 @@ class connection_state
         read_some_rows_dynamic_algo,
         prepare_statement_algo,
         set_character_set_algo,
+        close_statement_algo,
+        ping_algo,
+        reset_connection_algo,
         quit_connection_algo,
         close_connection_algo,
         run_pipeline_algo>;
@@ -106,38 +112,19 @@ class connection_state
         return any_resumable_ref(this, &fail_setup);
     }
 
-    template <class AlgoParams>
-    system::result<AlgoParams> make_params(const AlgoParams& p)
-    {
-        return p;
-    }
-
-    system::result<run_pipeline_algo_params> make_params(close_statement_algo_params p)
-    {
-        return setup_close_statement_pipeline(st_data_, p);
-    }
-
-    system::result<run_pipeline_algo_params> make_params(reset_connection_algo_params)
-    {
-        return setup_reset_connection_pipeline(st_data_);
-    }
-
-    system::result<run_pipeline_algo_params> make_params(ping_algo_params)
-    {
-        return setup_ping_pipeline(st_data_);
-    }
-
 public:
     // We initialize the algo state with a dummy value. This will be overwritten
     // by setup() before the first algorithm starts running. Doing this avoids
     // the need for a special null algo
     connection_state(std::size_t read_buffer_size, std::size_t max_buffer_size, bool transport_supports_ssl)
         : st_data_(read_buffer_size, max_buffer_size, transport_supports_ssl),
-          algo_(top_level_algo<quit_connection_algo>(
-              st_data_,
-              st_data_.shared_diag,
-              quit_connection_algo_params{}
-          ))
+          algo_(
+              top_level_algo<quit_connection_algo>(
+                  st_data_,
+                  st_data_.shared_diag,
+                  quit_connection_algo_params{}
+              )
+          )
     {
     }
 
@@ -145,7 +132,7 @@ public:
     connection_state_data& data() { return st_data_; }
 
     template <class AlgoParams>
-    any_resumable_ref setup(diagnostics& diag, AlgoParams input_params)
+    any_resumable_ref setup(diagnostics& diag, AlgoParams params)
     {
         // Clear diagnostics
         diag.clear();
@@ -154,14 +141,9 @@ public:
         if (st_data_.op_in_progress)
             return any_resumable_ref(nullptr, &fail_op_in_progress);
 
-        auto params = this->make_params(input_params);
-        if (BOOST_UNLIKELY(params.has_error()))
-            return fail(params.error());
-
         // Emplace the algorithm
-        using params_type = typename decltype(params)::value_type;
-        using algo_type = top_level_algo<get_algo_t<params_type>>;
-        return any_resumable_ref(algo_.emplace<algo_type>(st_data_, diag, params.value()));
+        using algo_type = top_level_algo<get_algo_t<AlgoParams>>;
+        return any_resumable_ref(algo_.emplace<algo_type>(st_data_, diag, params));
     }
 
     template <typename AlgoParams>
