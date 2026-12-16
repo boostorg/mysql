@@ -16,7 +16,6 @@
 #include <boost/mysql/metadata_mode.hpp>
 
 #include <boost/mysql/detail/next_action.hpp>
-#include <boost/mysql/detail/pipeline.hpp>
 
 #include <boost/mysql/impl/internal/protocol/capabilities.hpp>
 #include <boost/mysql/impl/internal/protocol/db_flavor.hpp>
@@ -26,8 +25,9 @@
 
 #include <boost/assert.hpp>
 
-#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace boost {
 namespace mysql {
@@ -65,9 +65,6 @@ struct connection_state_data
     // Temporary field storage, re-used by several ops
     std::vector<field_view> shared_fields;
 
-    // Temporary pipeline stage storage, re-used by several ops
-    std::array<pipeline_request_stage, 2> shared_pipeline_stages;
-
     // Do we want to retain metadata strings or not? Used to save allocations
     metadata_mode meta_mode{metadata_mode::minimal};
 
@@ -91,9 +88,11 @@ struct connection_state_data
 
     // The current character set, or a value-initialized one if unknown
     character_set current_charset{};
+
 private:
     // The read/write buffer
     rw_buffer buffer;
+
 public:
     // Reader
     message_reader reader;
@@ -105,9 +104,9 @@ public:
         std::size_t max_buff_size = static_cast<std::size_t>(-1),
         bool transport_supports_ssl = false
     )
-        : tls_supported(transport_supports_ssl),
-        buffer(read_buffer_size, max_buff_size),
-        reader(buffer) {}
+        : tls_supported(transport_supports_ssl), buffer(read_buffer_size, max_buff_size), reader(buffer)
+    {
+    }
 
     // Since connection_state_data creates message_reader and write_adaptor wrappers
     // that store a reference to rw_buffer, copy and move operations are deleted.

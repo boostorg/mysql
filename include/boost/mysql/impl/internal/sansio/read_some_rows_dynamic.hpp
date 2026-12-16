@@ -34,6 +34,14 @@ public:
     {
     }
 
+    static error_code check_status(
+        const connection_state_data& st,
+        const read_some_rows_dynamic_algo_params& params
+    )
+    {
+        return read_some_rows_algo::check_status(st, *params.exec_st);
+    }
+
     rows_view result(const connection_state_data& st) const
     {
         std::size_t num_rows = read_some_rows_algo::result(st);

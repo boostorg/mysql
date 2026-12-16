@@ -14,6 +14,7 @@
 #include <boost/mysql/error_code.hpp>
 #include <boost/mysql/metadata_mode.hpp>
 
+#include <boost/mysql/detail/algo_params.hpp>
 #include <boost/mysql/detail/any_execution_request.hpp>
 #include <boost/mysql/detail/resultset_encoding.hpp>
 
@@ -61,25 +62,6 @@ struct fixture : algo_fixture_base
         : algo_fixture_base(max_bufsize), algo({req, &proc})
     {
     }
-
-    fixture(bool is_top_level, connection_status initial_status)
-        : algo({any_execution_request("SELECT 1"), &proc}, is_top_level)
-    {
-        st.status = initial_status;
-    }
-};
-
-// Test cases to verify is_top_level = true and false.
-// With is_top_level = false, status checks and transitions are not performed.
-// Using connection_status::not_connected in this case helps verify that no transition is performed.
-constexpr struct
-{
-    const char* name;
-    bool is_top_level;
-    connection_status initial_status;
-} top_level_test_cases[] = {
-    {"top_level",   true,  connection_status::ready        },
-    {"subordinate", false, connection_status::not_connected},
 };
 
 //
@@ -87,92 +69,67 @@ constexpr struct
 //
 BOOST_AUTO_TEST_CASE(success_rows)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the algo
-            algo_test()
-                .expect_write(create_query_frame(0, "SELECT 1"))
-                .expect_read(create_frame(1, {0x01}))
-                .expect_read(create_coldef_frame(2, meta_builder().type(column_type::varchar).build_coldef()))
-                .will_set_status(
-                    // Initiates a multi-function op. Transition performed only if is_top_level = true
-                    tc.is_top_level ? connection_status::engaged_in_multi_function : fix.st.status
-                )
-                .check(fix);
+    // Run the algo
+    algo_test()
+        .expect_write(create_query_frame(0, "SELECT 1"))
+        .expect_read(create_frame(1, {0x01}))
+        .expect_read(create_coldef_frame(2, meta_builder().type(column_type::varchar).build_coldef()))
+        .will_set_status(
+            // Initiates a multi-function op
+            connection_status::engaged_in_multi_function
+        )
+        .check(fix);
 
-            // Verify
-            BOOST_TEST(fix.proc.is_reading_rows());
-            check_meta(fix.proc.meta(), {column_type::varchar});
-        }
-    }
+    // Verify
+    BOOST_TEST(fix.proc.is_reading_rows());
+    check_meta(fix.proc.meta(), {column_type::varchar});
 }
 
 BOOST_AUTO_TEST_CASE(success_eof)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the algo. No state transition happens here in either case
-            // (the multi-function operation started and finished here)
-            algo_test()
-                .expect_write(create_query_frame(0, "SELECT 1"))
-                .expect_read(create_ok_frame(1, ok_builder().build()))
-                .check(fix);
+    // Run the algo. No state transition happens here in either case
+    // (the multi-function operation started and finished here)
+    algo_test()
+        .expect_write(create_query_frame(0, "SELECT 1"))
+        .expect_read(create_ok_frame(1, ok_builder().build()))
+        .check(fix);
 
-            // Verify
-            BOOST_TEST(fix.proc.is_complete());
-        }
-    }
+    // Verify
+    BOOST_TEST(fix.proc.is_complete());
 }
 
 BOOST_AUTO_TEST_CASE(error_network_write_request)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the algo. If writing the request failed, the multi-function operation
-            // isn't really started
-            algo_test()
-                .expect_write(create_query_frame(0, "SELECT 1"), asio::error::network_reset)
-                .check(fix, asio::error::network_reset);
-        }
-    }
+    // Run the algo. If writing the request failed, the multi-function operation
+    // isn't really started
+    algo_test()
+        .expect_write(create_query_frame(0, "SELECT 1"), asio::error::network_reset)
+        .check(fix, asio::error::network_reset);
 }
 
 BOOST_AUTO_TEST_CASE(error_read_resultset_head)
 {
-    for (const auto& tc : top_level_test_cases)
-    {
-        BOOST_TEST_CONTEXT(tc.name)
-        {
-            // Setup
-            fixture fix(tc.is_top_level, tc.initial_status);
+    // Setup
+    fixture fix;
 
-            // Run the algo. If is_top_level = false, no transition occurs.
-            // Otherwise, the operation is started and finished straight away
-            algo_test()
-                .expect_write(create_query_frame(0, "SELECT 1"))
-                .expect_read(err_builder()
-                                 .seqnum(1)
-                                 .code(common_server_errc::er_syntax_error)
-                                 .message("Some error")
-                                 .build_frame())
-                .check(fix, common_server_errc::er_syntax_error, create_server_diag("Some error"));
-        }
-    }
+    // Run the algo. The operation is started and finished straight away
+    algo_test()
+        .expect_write(create_query_frame(0, "SELECT 1"))
+        .expect_read(err_builder()
+                         .seqnum(1)
+                         .code(common_server_errc::er_syntax_error)
+                         .message("Some error")
+                         .build_frame())
+        .check(fix, common_server_errc::er_syntax_error, create_server_diag("Some error"));
 }
 
 BOOST_AUTO_TEST_CASE(error_max_buffer_size)
@@ -186,7 +143,7 @@ BOOST_AUTO_TEST_CASE(error_max_buffer_size)
 }
 
 // Connection status checked correctly
-BOOST_AUTO_TEST_CASE(error_invalid_connection_status)
+BOOST_AUTO_TEST_CASE(check_status)
 {
     struct
     {
@@ -195,6 +152,7 @@ BOOST_AUTO_TEST_CASE(error_invalid_connection_status)
     } test_cases[] = {
         {connection_status::not_connected,             client_errc::not_connected            },
         {connection_status::engaged_in_multi_function, client_errc::engaged_in_multi_function},
+        {connection_status::ready,                     error_code()                          },
     };
 
     for (const auto& tc : test_cases)
@@ -202,11 +160,15 @@ BOOST_AUTO_TEST_CASE(error_invalid_connection_status)
         BOOST_TEST_CONTEXT(tc.status)
         {
             // Setup
-            fixture fix;
-            fix.st.status = tc.status;
+            detail::connection_state_data st{4096u};
+            st.status = tc.status;
 
-            // Run the algo
-            algo_test().check(fix, tc.expected_err);
+            // Run the check
+            auto ec = detail::start_execution_algo::check_status(
+                st,
+                detail::start_execution_algo_params{any_execution_request("SELECT 1"), nullptr}
+            );
+            BOOST_TEST(ec == tc.expected_err);
         }
     }
 }

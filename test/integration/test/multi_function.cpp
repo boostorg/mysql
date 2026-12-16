@@ -6,7 +6,11 @@
 //
 
 #include <boost/mysql/client_errc.hpp>
+#include <boost/mysql/execution_state.hpp>
 #include <boost/mysql/results.hpp>
+#include <boost/mysql/rows_view.hpp>
+
+#include <boost/mysql/detail/config.hpp>
 
 #include <boost/test/unit_test.hpp>
 
@@ -98,6 +102,31 @@ BOOST_FIXTURE_TEST_CASE(close_during_multi_function, any_connection_fixture)
 
     // We can use close here without errors
     conn.async_close(as_netresult).validate_no_error();
+}
+
+// If the execution state indicates that there's nothing to read,
+// read_some_rows and read_resultset_head complete successfully
+// even when not engaged in a multi-function operation.
+BOOST_FIXTURE_TEST_CASE(nothing_to_read_skips_status_check, any_connection_fixture)
+{
+    connect();
+
+    // Run a multi-function operation until completion
+    execution_state st;
+    conn.async_start_execution("SELECT 1", st, as_netresult).validate_no_error();
+    while (st.should_read_rows())
+        static_cast<void>(conn.async_read_some_rows(st, as_netresult).get());
+    BOOST_TEST_REQUIRE(st.complete());
+
+    // The connection is ready (not engaged in a multi-function operation),
+    // but reading rows succeeds because there is nothing to read
+    auto rv = conn.async_read_some_rows(st, as_netresult).get();
+    BOOST_TEST(rv == rows_view(), per_element());
+    BOOST_TEST(st.complete());
+
+    // Applies to read_resultset_head, too
+    conn.async_read_resultset_head(st, as_netresult).validate_no_error();
+    BOOST_TEST(st.complete());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

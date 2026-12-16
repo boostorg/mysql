@@ -36,6 +36,12 @@ public:
     {
     }
 
+    static error_code check_status(const connection_state_data&, const connect_algo_params&)
+    {
+        // Handshake and connect wipe out state, so no state checks are performed.
+        return error_code();
+    }
+
     next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
     {
         next_action act;
@@ -43,7 +49,6 @@ public:
         switch (resume_point_)
         {
         case 0:
-            // Handshake and connect wipe out state, so no state checks are performed.
 
             // Physical connect
             BOOST_MYSQL_YIELD(resume_point_, 1, next_action::connect(server_address_))

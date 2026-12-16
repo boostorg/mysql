@@ -8,13 +8,16 @@
 #ifndef BOOST_MYSQL_IMPL_INTERNAL_SANSIO_WRITE_ADAPTOR_HPP
 #define BOOST_MYSQL_IMPL_INTERNAL_SANSIO_WRITE_ADAPTOR_HPP
 
+#include <boost/mysql/error_code.hpp>
+
 #include <boost/mysql/impl/internal/sansio/rw_buffer.hpp>
 
 #include <boost/config.hpp>
 #include <boost/core/span.hpp>
 
 #include <cstddef>
-#include <cstring> // std::memcpy
+#include <cstdint>
+#include <cstring>  // std::memcpy
 
 namespace boost {
 namespace mysql {
@@ -32,8 +35,7 @@ class write_adaptor
     std::size_t offset_{0};
 
 public:
-    explicit write_adaptor(rw_buffer& buffer) noexcept
-     : buffer_(buffer) {}
+    explicit write_adaptor(rw_buffer& buffer) noexcept : buffer_(buffer) {}
 
     // Pointer to the start of the free area in the underlying buffer.
     std::uint8_t* data() noexcept { return buffer_.free_first(); }
@@ -53,11 +55,12 @@ public:
         auto ec = buffer_.grow_to_fit(new_offset);
         if (ec)
             return ec;
-        // Suppress false positives ("-Wstringop-overflow" and "-Warray-bounds")
-        // on GCC 10+ with __builtin_unreachable:
-        #if defined(BOOST_GCC) && BOOST_GCC >= 100000
-            if (buffer_.free_size() < new_offset) __builtin_unreachable();
-        #endif
+// Suppress false positives ("-Wstringop-overflow" and "-Warray-bounds")
+// on GCC 10+ with __builtin_unreachable:
+#if defined(BOOST_GCC) && BOOST_GCC >= 100000
+        if (buffer_.free_size() < new_offset)
+            __builtin_unreachable();
+#endif
         std::memcpy(data() + offset_, s.data(), count);
         offset_ = new_offset;
 

@@ -43,6 +43,7 @@ inline void valgrind_make_mem_defined(const void*, std::size_t) noexcept {}
 
 // InnerAlgo should have
 //   Constructible from the args forwarded by the ctor.
+//   static error_code check_status(const connection_state_data&, const AlgoParams&);
 //   next_action resume(connection_state_data&, error_code);
 //   AlgoParams::result_type result(const connection_state_data&) const; // if AlgoParams::result_type != void
 template <class InnerAlgo>
@@ -140,7 +141,7 @@ public:
             }
         }
 
-        BOOST_ASSERT(false);  // LCOV_EXCL_LINE
+        BOOST_ASSERT(false);   // LCOV_EXCL_LINE
         return next_action();  // LCOV_EXCL_LINE
     }
 };

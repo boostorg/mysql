@@ -30,7 +30,6 @@ class read_some_rows_algo
 {
     execution_processor* proc_;
     output_ref output_;
-    bool is_top_level_;
 
     struct state_t
     {
@@ -94,18 +93,24 @@ class read_some_rows_algo
         return {error_code(), read_rows};
     }
 
-    // Status changes are only performed if we're the top-level algorithm.
-    // After an error, multi-function operations are considered finished
-    void maybe_set_status_ready(connection_state_data& st) const
+public:
+    read_some_rows_algo(read_some_rows_algo_params params) noexcept
+        : proc_(params.proc), output_(params.output)
     {
-        if (is_top_level_)
-            st.status = connection_status::ready;
     }
 
-public:
-    read_some_rows_algo(read_some_rows_algo_params params, bool is_top_level = true) noexcept
-        : proc_(params.proc), output_(params.output), is_top_level_(is_top_level)
+    static error_code check_status(const connection_state_data& st, const execution_processor& proc)
     {
+        // If we're not reading rows, resume() is a no-op (for compatibility, we don't error here).
+        // This has precedence over the connection status checks
+        if (!proc.is_reading_rows())
+            return error_code();
+        return st.check_status_multi_function();
+    }
+
+    static error_code check_status(const connection_state_data& st, const read_some_rows_algo_params& params)
+    {
+        return check_status(st, *params.proc);
     }
 
     void reset() { state_ = state_t{}; }
@@ -127,21 +132,13 @@ public:
             if (!processor().is_reading_rows())
                 return next_action();
 
-            // Check connection status. The check is only correct if we're the top-level algorithm
-            if (is_top_level_)
-            {
-                ec = st.check_status_multi_function();
-                if (ec)
-                    return ec;
-            }
-
             // Read at least one message. Keep parsing state, in case a previous message
             // was parsed partially
             BOOST_MYSQL_YIELD(state_.resume_point, 1, st.read(proc_->sequence_number(), true))
             if (ec)
             {
                 // If there was an error reading the message, we're no longer in a multi-function operation
-                maybe_set_status_ready(st);
+                st.status = connection_status::ready;
                 return ec;
             }
 
@@ -150,12 +147,12 @@ public:
             if (ec)
             {
                 // If there was an error parsing the message, we're no longer in a multi-function operation
-                maybe_set_status_ready(st);
+                st.status = connection_status::ready;
                 return ec;
             }
 
             // If we received the final OK packet, we're no longer in a multi-function operation
-            if (proc_->is_complete() && is_top_level_)
+            if (proc_->is_complete())
                 st.status = connection_status::ready;
         }
 

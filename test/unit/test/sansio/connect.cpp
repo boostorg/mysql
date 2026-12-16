@@ -6,11 +6,13 @@
 //
 
 #include <boost/mysql/common_server_errc.hpp>
+#include <boost/mysql/error_code.hpp>
+#include <boost/mysql/handshake_params.hpp>
 
 #include <boost/mysql/detail/algo_params.hpp>
 
-#include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/connect.hpp>
+#include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 
 #include <boost/asio/error.hpp>
 #include <boost/test/unit_test.hpp>
@@ -70,9 +72,7 @@ BOOST_AUTO_TEST_CASE(plaintext_error_connect_network)
     fixture fix;
 
     // Run the algo
-    algo_test()
-        .expect_connect(asio::error::connection_refused)
-        .check(fix, asio::error::connection_refused);
+    algo_test().expect_connect(asio::error::connection_refused).check(fix, asio::error::connection_refused);
 }
 
 // A handshake error must (a) request a close on the stream and
@@ -87,11 +87,13 @@ BOOST_AUTO_TEST_CASE(plaintext_error_handshake_closes)
         .expect_connect()
         .expect_read(server_hello_builder().auth_data(mnp_scramble).build())
         .expect_write(login_request_builder().auth_response(mnp_hash).build())
-        .expect_read(err_builder()
-                         .seqnum(2)
-                         .code(common_server_errc::er_access_denied_error)
-                         .message("Denied")
-                         .build_frame())
+        .expect_read(
+            err_builder()
+                .seqnum(2)
+                .code(common_server_errc::er_access_denied_error)
+                .message("Denied")
+                .build_frame()
+        )
         .expect_close()
         .will_set_status(connection_status::not_connected)
         .check(fix, common_server_errc::er_access_denied_error, create_server_diag("Denied"));
@@ -109,11 +111,13 @@ BOOST_AUTO_TEST_CASE(plaintext_error_handshake_close_also_fails)
         .expect_connect()
         .expect_read(server_hello_builder().auth_data(mnp_scramble).build())
         .expect_write(login_request_builder().auth_response(mnp_hash).build())
-        .expect_read(err_builder()
-                         .seqnum(2)
-                         .code(common_server_errc::er_access_denied_error)
-                         .message("Denied")
-                         .build_frame())
+        .expect_read(
+            err_builder()
+                .seqnum(2)
+                .code(common_server_errc::er_access_denied_error)
+                .message("Denied")
+                .build_frame()
+        )
         .expect_close(asio::error::bad_descriptor)
         .will_set_status(connection_status::not_connected)
         .check(fix, common_server_errc::er_access_denied_error, create_server_diag("Denied"));
@@ -177,11 +181,13 @@ BOOST_AUTO_TEST_CASE(ssl_error_auth_fails_performs_shutdown)
         .expect_write(create_ssl_request())
         .expect_ssl_handshake()
         .expect_write(login_request_builder().caps(tls_caps).seqnum(2).auth_response(mnp_hash).build())
-        .expect_read(err_builder()
-                         .seqnum(3)
-                         .code(common_server_errc::er_access_denied_error)
-                         .message("Denied")
-                         .build_frame())
+        .expect_read(
+            err_builder()
+                .seqnum(3)
+                .code(common_server_errc::er_access_denied_error)
+                .message("Denied")
+                .build_frame()
+        )
         .expect_ssl_shutdown()
         .expect_close()
         .will_set_status(connection_status::not_connected)
@@ -206,12 +212,44 @@ BOOST_AUTO_TEST_CASE(ssl_client_error_performs_shutdown_and_closes)
         .expect_write(create_ssl_request())
         .expect_ssl_handshake()
         .expect_write(login_request_builder().caps(tls_caps).seqnum(2).auth_response(mnp_hash).build())
-        .expect_read(create_auth_switch_frame(3, "mysql_native_password", std::vector<std::uint8_t>(21, 0x0a)))
+        .expect_read(
+            create_auth_switch_frame(3, "mysql_native_password", std::vector<std::uint8_t>(21, 0x0a))
+        )
         .expect_ssl_shutdown()
         .expect_close()
         .will_set_status(connection_status::not_connected)
         .will_set_tls_active(false)
         .check(fix, client_errc::protocol_value_error);
+}
+
+// Connect wipes out state, so it can be called regardless of the session status
+BOOST_AUTO_TEST_CASE(check_status)
+{
+    constexpr connection_status all_status[] = {
+        connection_status::not_connected,
+        connection_status::ready,
+        connection_status::engaged_in_multi_function,
+    };
+
+    for (const auto status : all_status)
+    {
+        BOOST_TEST_CONTEXT(status)
+        {
+            // Setup
+            detail::connection_state_data st{4096u};
+            st.status = status;
+
+            // Run the check
+            const detail::connect_algo_params mock_params{
+                test_server_address,
+                handshake_params("example_user", password),
+                false,
+                {}
+            };
+            auto ec = detail::connect_algo::check_status(st, mock_params);
+            BOOST_TEST(ec == error_code());
+        }
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -7,19 +7,27 @@
 
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/column_type.hpp>
+#include <boost/mysql/common_server_errc.hpp>
+#include <boost/mysql/error_code.hpp>
 
+#include <boost/mysql/detail/algo_params.hpp>
 #include <boost/mysql/detail/any_execution_request.hpp>
 #include <boost/mysql/detail/execution_processor/execution_processor.hpp>
 #include <boost/mysql/detail/resultset_encoding.hpp>
 
+#include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/execute.hpp>
 
 #include <boost/test/unit_test.hpp>
 
+#include <cstddef>
+
 #include "test_common/buffer_concat.hpp"
 #include "test_common/check_meta.hpp"
+#include "test_common/create_diagnostics.hpp"
 #include "test_unit/algo_test.hpp"
 #include "test_unit/create_coldef_frame.hpp"
+#include "test_unit/create_err.hpp"
 #include "test_unit/create_frame.hpp"
 #include "test_unit/create_meta.hpp"
 #include "test_unit/create_ok.hpp"
@@ -72,11 +80,13 @@ BOOST_AUTO_TEST_CASE(read_response_single_row_batch)
     algo_test()
         .expect_read(create_frame(42, {0x01}))  // OK, 1 column
         .expect_read(create_coldef_frame(43, meta_builder().type(column_type::bigint).build_coldef()))
-        .expect_read(buffer_builder()
-                         .add(create_text_row_message(44, 42))
-                         .add(create_text_row_message(45, 43))
-                         .add(create_eof_frame(46, ok_builder().affected_rows(10u).info("1st").build()))
-                         .build())
+        .expect_read(
+            buffer_builder()
+                .add(create_text_row_message(44, 42))
+                .add(create_text_row_message(45, 43))
+                .add(create_eof_frame(46, ok_builder().affected_rows(10u).info("1st").build()))
+                .build()
+        )
         .check(fix);
 
     // Verify
@@ -179,7 +189,10 @@ struct execute_fixture : algo_fixture_base
     mock_execution_processor proc;
     detail::execute_algo algo;
 
-    execute_fixture(any_execution_request req = {"SELECT 1"}) : algo({req, &proc}) {}
+    execute_fixture(any_execution_request req = {"SELECT 1"}, std::size_t max_bufsize = default_max_buffsize)
+        : algo_fixture_base(max_bufsize), algo({req, &proc})
+    {
+    }
 };
 
 BOOST_AUTO_TEST_CASE(execute_success_eof)
@@ -210,11 +223,13 @@ BOOST_AUTO_TEST_CASE(execute_success_rows)
         .expect_write(create_frame(0, serialized_select_1))
         .expect_read(create_frame(1, {0x01}))  // OK, 1 column
         .expect_read(create_coldef_frame(2, meta_builder().type(column_type::bigint).build_coldef()))
-        .expect_read(buffer_builder()
-                         .add(create_text_row_message(3, 42))
-                         .add(create_text_row_message(4, 43))
-                         .add(create_eof_frame(5, ok_builder().affected_rows(10u).info("1st").build()))
-                         .build())
+        .expect_read(
+            buffer_builder()
+                .add(create_text_row_message(3, 42))
+                .add(create_text_row_message(4, 43))
+                .add(create_eof_frame(5, ok_builder().affected_rows(10u).info("1st").build()))
+                .build()
+        )
         .check(fix);
 
     // Verify
@@ -258,8 +273,87 @@ BOOST_AUTO_TEST_CASE(execute_error_network_error)
         .check_network_errors<execute_fixture>();
 }
 
+// Errors in sub-algorithms leave the connection status as it was
+// (and not as 'engaged in multi-function operation')
+BOOST_AUTO_TEST_CASE(execute_error_start_execution_keeps_status)
+{
+    // Setup
+    execute_fixture fix;
+
+    // Run the algo. The server replies to the request with an error
+    algo_test()
+        .expect_write(create_frame(0, serialized_select_1))
+        .expect_read(
+            err_builder()
+                .seqnum(1)
+                .code(common_server_errc::er_bad_db_error)
+                .message("my_message")
+                .build_frame()
+        )
+        .check(fix, common_server_errc::er_bad_db_error, create_server_diag("my_message"));
+
+    // Verify
+    BOOST_TEST(fix.st.status == detail::connection_status::ready);
+}
+
+BOOST_AUTO_TEST_CASE(execute_error_read_resultset_head_keeps_status)
+{
+    // Setup
+    execute_fixture fix;
+
+    // Run the algo. The first resultset is read by start_execution.
+    // The second one is read by read_resultset_head, which fails
+    algo_test()
+        .expect_write(create_frame(0, serialized_select_1))
+        .expect_read(create_ok_frame(1, ok_builder().affected_rows(10u).more_results(true).build()))
+        .expect_read(
+            err_builder()
+                .seqnum(2)
+                .code(common_server_errc::er_bad_db_error)
+                .message("my_message")
+                .build_frame()
+        )
+        .check(fix, common_server_errc::er_bad_db_error, create_server_diag("my_message"));
+
+    // Verify
+    fix.proc.num_calls().reset(1).on_head_ok_packet(1).validate();
+    BOOST_TEST(fix.st.status == detail::connection_status::ready);
+}
+
+BOOST_AUTO_TEST_CASE(execute_error_read_some_rows_keeps_status)
+{
+    // Setup
+    execute_fixture fix;
+
+    // Run the algo. The server sends an error packet in place of the 2nd row
+    algo_test()
+        .expect_write(create_frame(0, serialized_select_1))
+        .expect_read(create_frame(1, {0x01}))  // OK, 1 column
+        .expect_read(create_coldef_frame(2, meta_builder().type(column_type::tinyint).build_coldef()))
+        .expect_read(create_text_row_message(3, 42))
+        .expect_read(
+            err_builder()
+                .seqnum(4)
+                .code(common_server_errc::er_bad_db_error)
+                .message("my_message")
+                .build_frame()
+        )
+        .check(fix, common_server_errc::er_bad_db_error, create_server_diag("my_message"));
+
+    // Verify
+    fix.proc.num_calls()
+        .reset(1)
+        .on_num_meta(1)
+        .on_meta(1)
+        .on_row_batch_start(2)
+        .on_row(1)
+        .on_row_batch_finish(1)
+        .validate();
+    BOOST_TEST(fix.st.status == detail::connection_status::ready);
+}
+
 // Connection status checked correctly
-BOOST_AUTO_TEST_CASE(execute_error_invalid_connection_status)
+BOOST_AUTO_TEST_CASE(execute_check_status)
 {
     struct
     {
@@ -268,6 +362,7 @@ BOOST_AUTO_TEST_CASE(execute_error_invalid_connection_status)
     } test_cases[] = {
         {detail::connection_status::not_connected,             client_errc::not_connected            },
         {detail::connection_status::engaged_in_multi_function, client_errc::engaged_in_multi_function},
+        {detail::connection_status::ready,                     error_code()                          },
     };
 
     for (const auto& tc : test_cases)
@@ -275,11 +370,15 @@ BOOST_AUTO_TEST_CASE(execute_error_invalid_connection_status)
         BOOST_TEST_CONTEXT(tc.status)
         {
             // Setup
-            execute_fixture fix;
-            fix.st.status = tc.status;
+            detail::connection_state_data st{4096u};
+            st.status = tc.status;
 
-            // Run the algo
-            algo_test().check(fix, tc.expected_err);
+            // Run the check
+            auto ec = detail::execute_algo::check_status(
+                st,
+                detail::execute_algo_params{any_execution_request("SELECT 1"), nullptr}
+            );
+            BOOST_TEST(ec == tc.expected_err);
         }
     }
 }

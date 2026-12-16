@@ -18,6 +18,7 @@
 #include <boost/mysql/detail/pipeline.hpp>
 #include <boost/mysql/detail/resultset_encoding.hpp>
 
+#include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/run_pipeline.hpp>
 
 #include <boost/asio/error.hpp>
@@ -28,6 +29,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "test_common/buffer_concat.hpp"
@@ -59,27 +61,22 @@ BOOST_AUTO_TEST_SUITE(test_run_pipeline)
 
 const std::vector<std::uint8_t> mock_request{1, 2, 3, 4, 5, 6, 7, 9, 21};
 
-struct fixture_base : algo_fixture_base
-{
-    detail::run_pipeline_algo algo;
-
-    fixture_base(
-        span<const pipeline_request_stage> stages,
-        span<const std::uint8_t> req_buffer = mock_request,
-        std::vector<stage_response>* response = nullptr
-    )
-        : algo({req_buffer, stages, response})
-    {
-    }
-};
-
-struct fixture : fixture_base
+struct fixture : algo_fixture_base
 {
     std::vector<stage_response> resp;
+    detail::run_pipeline_algo algo;
 
-    fixture(span<const pipeline_request_stage> stages, span<const std::uint8_t> req_buffer = mock_request)
-        : fixture_base(stages, req_buffer, &resp)
+    fixture(
+        span<const pipeline_request_stage> stages,
+        span<const std::uint8_t> req_buffer = mock_request,
+        std::vector<stage_response> initial_resp = {}
+    )
+        : resp(std::move(initial_resp)), algo({req_buffer, stages, &resp})
     {
+        // connection_state::setup() runs check_status() before the algorithm.
+        // This sets up the response
+        auto ec = detail::run_pipeline_algo::check_status(st, {req_buffer, stages, &resp});
+        BOOST_TEST_REQUIRE(ec == error_code());
     }
 
     // Verify that all stages succeeded
@@ -118,11 +115,13 @@ BOOST_AUTO_TEST_CASE(execute_success)
         .expect_read(create_ok_frame(42, ok_builder().info("1st").build()))  // 1st op ok
         .expect_read(create_frame(11, {0x01}))                               // 2nd op OK, 1 column
         .expect_read(create_coldef_frame(12, meta_builder().type(column_type::tinyint).build_coldef()))
-        .expect_read(buffer_builder()
-                         .add(create_text_row_message(13, 42))
-                         .add(create_text_row_message(14, 43))
-                         .add(create_eof_frame(15, ok_builder().info("2nd").build()))
-                         .build())
+        .expect_read(
+            buffer_builder()
+                .add(create_text_row_message(13, 42))
+                .add(create_text_row_message(14, 43))
+                .add(create_eof_frame(15, ok_builder().info("2nd").build()))
+                .build()
+        )
         .check(fix);
 
     // All stages succeeded
@@ -351,17 +350,21 @@ BOOST_AUTO_TEST_CASE(nonfatal_errors)
     // The first error is the operation's result
     algo_test()
         .expect_write(mock_request)
-        .expect_read(err_builder()
-                         .seqnum(32)
-                         .code(common_server_errc::er_bad_db_error)
-                         .message("my_message")
-                         .build_frame())
+        .expect_read(
+            err_builder()
+                .seqnum(32)
+                .code(common_server_errc::er_bad_db_error)
+                .message("my_message")
+                .build_frame()
+        )
         .expect_read(prepare_stmt_response_builder().seqnum(16).id(3).num_columns(0).num_params(0).build())
-        .expect_read(err_builder()
-                         .seqnum(10)
-                         .code(common_server_errc::er_bad_field_error)
-                         .message("other_msg")
-                         .build_frame())
+        .expect_read(
+            err_builder()
+                .seqnum(10)
+                .code(common_server_errc::er_bad_field_error)
+                .message("other_msg")
+                .build_frame()
+        )
         .check(fix, common_server_errc::er_bad_db_error, create_server_diag("my_message"));
 
     // Stage errors
@@ -391,11 +394,13 @@ BOOST_AUTO_TEST_CASE(nonfatal_errors_middle)
     algo_test()
         .expect_write(mock_request)
         .expect_read(prepare_stmt_response_builder().seqnum(32).id(3).num_columns(0).num_params(0).build())
-        .expect_read(err_builder()
-                         .seqnum(16)
-                         .code(common_server_errc::er_bad_db_error)
-                         .message("my_message")
-                         .build_frame())
+        .expect_read(
+            err_builder()
+                .seqnum(16)
+                .code(common_server_errc::er_bad_db_error)
+                .message("my_message")
+                .build_frame()
+        )
         .expect_read(create_ok_frame(10, ok_builder().no_backslash_escapes(true).build()))
         .will_set_backslash_escapes(false)  // we processed the OK packet correctly
         .check(fix, common_server_errc::er_bad_db_error, create_server_diag("my_message"));
@@ -474,11 +479,13 @@ BOOST_AUTO_TEST_CASE(nonfatal_then_fatal_error)
     // Run the test
     algo_test()
         .expect_write(mock_request)
-        .expect_read(err_builder()
-                         .seqnum(32)
-                         .code(common_server_errc::er_bad_db_error)
-                         .message("my_message")
-                         .build_frame())
+        .expect_read(
+            err_builder()
+                .seqnum(32)
+                .code(common_server_errc::er_bad_db_error)
+                .message("my_message")
+                .build_frame()
+        )
         .expect_read(asio::error::already_connected)
         .check(fix, asio::error::already_connected);
 
@@ -508,11 +515,13 @@ BOOST_AUTO_TEST_CASE(fatal_error_with_diag)
         .expect_read(
             err_builder().seqnum(32).code(common_server_errc::er_bad_db_error).message("bad db").build_frame()
         )
-        .expect_read(err_builder()
-                         .seqnum(16)
-                         .code(common_server_errc::er_aborting_connection)
-                         .message("aborting connection")
-                         .build_frame())
+        .expect_read(
+            err_builder()
+                .seqnum(16)
+                .code(common_server_errc::er_aborting_connection)
+                .message("aborting connection")
+                .build_frame()
+        )
         .check(fix, common_server_errc::er_aborting_connection, create_server_diag("aborting connection"));
 
     // Stage results
@@ -530,117 +539,6 @@ BOOST_AUTO_TEST_CASE(fatal_error_with_diag)
     );
 }
 
-// Running a pipeline without a response should work for
-// close statement, set character set, reset connection and ping
-BOOST_AUTO_TEST_CASE(no_response_success)
-{
-    // Setup. One stage of each type
-    const std::array<pipeline_request_stage, 4> stages{
-        {
-         {pipeline_stage_kind::reset_connection, 32u, {}},
-         {pipeline_stage_kind::set_character_set, 16u, utf8mb4_charset},
-         {pipeline_stage_kind::close_statement, 10u, {}},
-         {pipeline_stage_kind::ping, 0u, {}},
-         }
-    };
-    fixture_base fix(stages);
-    fix.st.backslash_escapes = false;
-
-    // Run the test
-    algo_test()
-        .expect_write(mock_request)
-        .expect_read(create_ok_frame(32, ok_builder().build()))
-        .expect_read(create_ok_frame(16, ok_builder().build()))
-        .expect_read(create_ok_frame(0, ok_builder().build()))
-        .will_set_backslash_escapes(true)           // updated by all the OK packets
-        .will_set_current_charset(utf8mb4_charset)  // updated by set character set
-        .check(fix);
-}
-
-BOOST_AUTO_TEST_CASE(no_response_error_1)
-{
-    // Setup. One stage of each type
-    const std::array<pipeline_request_stage, 4> stages{
-        {
-         {pipeline_stage_kind::reset_connection, 32u, {}},
-         {pipeline_stage_kind::set_character_set, 16u, utf8mb4_charset},
-         {pipeline_stage_kind::close_statement, 10u, {}},
-         {pipeline_stage_kind::ping, 0u, {}},
-         }
-    };
-    fixture_base fix(stages);
-    fix.st.backslash_escapes = false;
-
-    // Run the test
-    algo_test()
-        .expect_write(mock_request)
-        .expect_read(err_builder()
-                         .seqnum(32)
-                         .code(common_server_errc::er_bad_db_error)
-                         .message("my_message")
-                         .build_frame())
-        .expect_read(create_ok_frame(16, ok_builder().build()))
-        .expect_read(err_builder()
-                         .seqnum(0)
-                         .code(common_server_errc::er_bad_table_error)
-                         .message("other_msg")
-                         .build_frame())
-        .will_set_backslash_escapes(true)           // OK packet processed
-        .will_set_current_charset(utf8mb4_charset)  // set character set succeeded
-        .check(fix, common_server_errc::er_bad_db_error, create_server_diag("my_message"));
-}
-
-BOOST_AUTO_TEST_CASE(no_response_error_2)
-{
-    // Setup. One stage of each type
-    const std::array<pipeline_request_stage, 4> stages{
-        {
-         {pipeline_stage_kind::reset_connection, 32u, {}},
-         {pipeline_stage_kind::set_character_set, 16u, utf8mb4_charset},
-         {pipeline_stage_kind::close_statement, 10u, {}},
-         {pipeline_stage_kind::ping, 0u, {}},
-         }
-    };
-    fixture_base fix(stages);
-    fix.st.backslash_escapes = false;
-
-    // Run the test
-    algo_test()
-        .expect_write(mock_request)
-        .expect_read(create_ok_frame(32, ok_builder().build()))
-        .expect_read(err_builder()
-                         .seqnum(16)
-                         .code(common_server_errc::er_unknown_character_set)
-                         .message("bad_charset")
-                         .build_frame())
-        .expect_read(create_ok_frame(0, ok_builder().build()))
-        .will_set_backslash_escapes(true)           // OK packet processed
-        .will_set_current_charset(character_set{})  // reset connection succeeded
-        .check(fix, common_server_errc::er_unknown_character_set, create_server_diag("bad_charset"));
-}
-
-BOOST_AUTO_TEST_CASE(no_response_fatal_error)
-{
-    // Setup. One stage of each type, plus an initial stage for the fatal error
-    const std::array<pipeline_request_stage, 5> stages{
-        {
-         {pipeline_stage_kind::ping, 7, {}},
-         {pipeline_stage_kind::reset_connection, 32u, {}},
-         {pipeline_stage_kind::set_character_set, 16u, utf8mb4_charset},
-         {pipeline_stage_kind::close_statement, 10u, {}},
-         {pipeline_stage_kind::ping, 0u, {}},
-         }
-    };
-    fixture_base fix(stages);
-    fix.st.backslash_escapes = false;
-
-    // Run the test. This checks that the state was not modified
-    algo_test()
-        .expect_write(mock_request)
-        .expect_read(asio::error::network_reset)
-        .check(fix, asio::error::network_reset);
-}
-
 BOOST_AUTO_TEST_CASE(reusing_responses)
 {
     // Setup
@@ -653,7 +551,7 @@ BOOST_AUTO_TEST_CASE(reusing_responses)
     std::vector<stage_response> resp(3);                  // an extra item that should be removed
     detail::access::get_impl(resp[0]).emplace_results();  // results to error
     detail::access::get_impl(resp[1]).set_result(statement_builder().build());  // statement to results
-    fixture_base fix(stages, mock_request, &resp);
+    fixture fix(stages, mock_request, std::move(resp));
 
     // Run the test
     algo_test()
@@ -662,15 +560,22 @@ BOOST_AUTO_TEST_CASE(reusing_responses)
         .expect_read(create_ok_frame(32, ok_builder().info("msg").build()))
         .check(fix);
 
-    BOOST_TEST(resp.size() == 2u);
-    BOOST_TEST(resp.at(0).error() == error_code());
-    BOOST_TEST(resp.at(0).diag() == diagnostics());
-    BOOST_TEST(resp.at(1).as_results().info() == "msg");
+    BOOST_TEST(fix.resp.size() == 2u);
+    BOOST_TEST(fix.resp.at(0).error() == error_code());
+    BOOST_TEST(fix.resp.at(0).diag() == diagnostics());
+    BOOST_TEST(fix.resp.at(1).as_results().info() == "msg");
 }
 
-// Connection status checked correctly
-BOOST_AUTO_TEST_CASE(error_invalid_connection_status)
+// Connection status checked correctly. The response is set up even if the check fails
+BOOST_AUTO_TEST_CASE(check_status)
 {
+    const std::array<pipeline_request_stage, 2> stages{
+        {
+         {pipeline_stage_kind::execute, 42u, resultset_encoding::binary},
+         {pipeline_stage_kind::prepare_statement, 11u, {}},
+         }
+    };
+
     struct
     {
         detail::connection_status status;
@@ -678,24 +583,28 @@ BOOST_AUTO_TEST_CASE(error_invalid_connection_status)
     } test_cases[] = {
         {detail::connection_status::not_connected,             client_errc::not_connected            },
         {detail::connection_status::engaged_in_multi_function, client_errc::engaged_in_multi_function},
+        {detail::connection_status::ready,                     error_code()                          },
     };
 
     for (const auto& tc : test_cases)
     {
         BOOST_TEST_CONTEXT(tc.status)
         {
-            // Setup
-            const std::array<pipeline_request_stage, 2> stages{
-                {
-                 {pipeline_stage_kind::execute, 42u, resultset_encoding::binary},
-                 {pipeline_stage_kind::prepare_statement, 11u, {}},
-                 }
-            };
-            fixture fix(stages);
-            fix.st.status = tc.status;
+            // Setup. The response contains an extra item and a statement that should be cleared
+            detail::connection_state_data st{4096u};
+            st.status = tc.status;
+            std::vector<stage_response> resp(3);
+            detail::access::get_impl(resp[1]).set_result(statement_builder().build());
 
-            // Run the test
-            algo_test().check(fix, tc.expected_err);
+            // Run the check
+            auto ec = detail::run_pipeline_algo::check_status(st, {mock_request, stages, &resp});
+            BOOST_TEST(ec == tc.expected_err);
+
+            // The response was set up
+            BOOST_TEST_REQUIRE(resp.size() == 2u);
+            BOOST_TEST(resp[0].has_results());
+            BOOST_TEST(!resp[1].has_statement());
+            BOOST_TEST(resp[1].error() == error_code());
         }
     }
 }

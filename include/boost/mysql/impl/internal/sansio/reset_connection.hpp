@@ -19,7 +19,6 @@
 #include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 
 #include <boost/config.hpp>
-#include <boost/system/result.hpp>
 
 namespace boost {
 namespace mysql {
@@ -32,6 +31,8 @@ class read_reset_connection_response_algo
 
 public:
     read_reset_connection_response_algo(std::uint8_t seqnum) noexcept : seqnum_(seqnum) {}
+
+    std::uint8_t& sequence_number() noexcept { return seqnum_; }
 
     next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
     {
@@ -61,19 +62,43 @@ public:
     }
 };
 
-inline system::result<run_pipeline_algo_params> setup_reset_connection_pipeline(connection_state_data& st)
+class reset_connection_algo
 {
-    write_adaptor writer(st.create_write_adaptor());
-    auto res = serialize_top_level(reset_connection_command{}, writer);
-    if (BOOST_UNLIKELY(res.err.failed()))
-        return res.err;
-    st.shared_pipeline_stages[0] = {pipeline_stage_kind::reset_connection, res.seqnum, {}};
-    return run_pipeline_algo_params{
-        writer,
-        {st.shared_pipeline_stages.data(), 1},
-        nullptr
-    };
-}
+    int resume_point_{};
+    read_reset_connection_response_algo read_response_{0u};
+
+public:
+    reset_connection_algo(reset_connection_algo_params) noexcept {}
+
+    static error_code check_status(const connection_state_data& st, const reset_connection_algo_params&)
+    {
+        return st.check_status_ready();
+    }
+
+    next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
+    {
+        next_action act;
+
+        switch (resume_point_)
+        {
+        case 0:
+            // Write the request
+            BOOST_MYSQL_YIELD(
+                resume_point_,
+                1,
+                st.write(reset_connection_command{}, read_response_.sequence_number())
+            )
+            if (ec)
+                return ec;
+
+            // Read the response
+            while (!(act = read_response_.resume(st, diag, ec)).is_done())
+                BOOST_MYSQL_YIELD(resume_point_, 2, act)
+        }
+
+        return act;
+    }
+};
 
 }  // namespace detail
 }  // namespace mysql

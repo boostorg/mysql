@@ -9,6 +9,7 @@
 #define BOOST_MYSQL_IMPL_INTERNAL_SANSIO_CLOSE_CONNECTION_HPP
 
 #include <boost/mysql/diagnostics.hpp>
+#include <boost/mysql/error_code.hpp>
 
 #include <boost/mysql/detail/algo_params.hpp>
 #include <boost/mysql/detail/next_action.hpp>
@@ -30,6 +31,12 @@ class close_connection_algo
 public:
     close_connection_algo(close_connection_algo_params) noexcept {}
 
+    static error_code check_status(const connection_state_data&, const close_connection_algo_params&)
+    {
+        // close is always safe to call, even if we're not connected or in a multi-function operation
+        return error_code();
+    }
+
     next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
     {
         next_action act;
@@ -39,7 +46,6 @@ public:
         case 0:
 
             // If we're not connected, we're done.
-            // If we're in a multi-function operation, it's safe to proceed.
             if (st.status == connection_status::not_connected)
                 return next_action();
 

@@ -61,24 +61,24 @@ class run_pipeline_algo
     any_read_algo read_response_algo_;
     diagnostics temp_diag_;
 
-    void setup_response()
+    static void setup_response(
+        span<const pipeline_request_stage> stages,
+        std::vector<stage_response>& response
+    )
     {
-        if (response_)
-        {
-            // Create as many response items as request stages
-            response_->resize(stages_.size());
+        // Create as many response items as request stages
+        response.resize(stages.size());
 
-            // Setup them
-            for (std::size_t i = 0u; i < stages_.size(); ++i)
-            {
-                // Execution stages need to be initialized to results objects.
-                // Otherwise, clear any previous content
-                auto& impl = access::get_impl((*response_)[i]);
-                if (stages_[i].kind == pipeline_stage_kind::execute)
-                    impl.emplace_results();
-                else
-                    impl.emplace_error();
-            }
+        // Setup them
+        for (std::size_t i = 0u; i < stages.size(); ++i)
+        {
+            // Execution stages need to be initialized to results objects.
+            // Otherwise, clear any previous content
+            auto& impl = access::get_impl(response[i]);
+            if (stages[i].kind == pipeline_stage_kind::execute)
+                impl.emplace_results();
+            else
+                impl.emplace_error();
         }
     }
 
@@ -93,7 +93,6 @@ class run_pipeline_algo
         {
         case pipeline_stage_kind::execute:
         {
-            BOOST_ASSERT(response_ != nullptr);  // we don't support execution ignoring the response
             auto& processor = access::get_impl((*response_)[current_stage_index_]).get_processor();
             processor.reset(stage.stage_specific.enc, st.meta_mode);
             processor.sequence_number() = stage.seqnum;
@@ -120,10 +119,7 @@ class run_pipeline_algo
 
     void set_stage_error(error_code ec, diagnostics&& diag)
     {
-        if (response_)
-        {
-            access::get_impl((*response_)[current_stage_index_]).set_error(ec, std::move(diag));
-        }
+        access::get_impl((*response_)[current_stage_index_]).set_error(ec, std::move(diag));
     }
 
     void on_stage_finished(const connection_state_data& st, diagnostics& output_diag, error_code stage_ec)
@@ -146,17 +142,13 @@ class run_pipeline_algo
             }
 
             // Propagate the error
-            if (response_ != nullptr)
-            {
-                set_stage_error(stage_ec, std::move(temp_diag_));
-            }
+            set_stage_error(stage_ec, std::move(temp_diag_));
         }
         else
         {
             if (stages_[current_stage_index_].kind == pipeline_stage_kind::prepare_statement)
             {
-                // Propagate results. We don't support prepare statements ignoring the response
-                BOOST_ASSERT(response_ != nullptr);
+                // Propagate results
                 access::get_impl((*response_)[current_stage_index_])
                     .set_result(read_response_algo_.prepare_statement.result(st));
             }
@@ -186,6 +178,14 @@ public:
     {
     }
 
+    static error_code check_status(const connection_state_data& st, const run_pipeline_algo_params& params)
+    {
+        // This must be performed unconditionally, and does not affect connection state,
+        // so it's legal here
+        setup_response(params.request_stages, *params.response);
+        return st.check_status_ready();
+    }
+
     next_action resume(connection_state_data& st, diagnostics& diag, error_code ec)
     {
         next_action act;
@@ -194,17 +194,9 @@ public:
         {
         case 0:
 
-            // Clear previous state
-            setup_response();
-
             // If the request is empty, don't do anything
             if (stages_.empty())
                 break;
-
-            // Check status
-            ec = st.check_status_ready();
-            if (ec)
-                return ec;
 
             // Write the request. use_ssl is attached by top_level_algo
             BOOST_MYSQL_YIELD(resume_point_, 1, next_action::write({request_buffer_, false}))
