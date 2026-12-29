@@ -30,7 +30,7 @@ error_code format_single_error(constant_string_view format_str, const Arg& arg)
 {
     format_context ctx({utf8mb4_charset, true});
     format_sql_to(ctx, format_str, arg);
-    return std::move(ctx).get().error();
+    return std::move(ctx).get().error_or(error_code());
 }
 
 }  // namespace test
